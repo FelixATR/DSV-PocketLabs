@@ -98,7 +98,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
-    const labelWidth = width < 360 ? 28 : width < 640 ? 64 : 88;
+    const labelWidth = width < 360 ? 28 : width < 640 ? 74 : 92;
     const plotWidth = Math.max(60, width - labelWidth);
 
     const frame = stream.logicFrame;
@@ -396,7 +396,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          const labelW = rect.width < 360 ? 28 : rect.width < 640 ? 64 : 88;
+          const labelW = rect.width < 360 ? 28 : rect.width < 640 ? 74 : 92;
           const plotW = Math.max(60, rect.width - labelW);
           setHoverNorm((e.clientX - rect.left - labelW) / plotW);
           if (dragRef.current) {

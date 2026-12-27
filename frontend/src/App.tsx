@@ -139,7 +139,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className={`app-shell ${focusMode ? 'focus-mode' : ''}`}>
+    <div className={`app-shell ${focusMode ? 'focus-mode' : ''} ${isFullscreen ? 'is-fullscreen' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◈</span>
