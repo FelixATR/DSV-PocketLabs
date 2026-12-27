@@ -40,7 +40,16 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
   const [zoom, setZoom] = useState(2);
   const [pan, setPan] = useState(0); // normalized 0..1 start offset
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
+  const [viewportTick, setViewportTick] = useState(0);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setViewportTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const info = stream.info ?? device;
   const cfg: LogicConfig | null =
@@ -63,8 +72,8 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
 
     const dpr = window.devicePixelRatio || 1;
     const rect = container.getBoundingClientRect();
-    const width = Math.max(260, Math.floor(rect.width));
-    const height = Math.max(200, Math.floor(rect.height));
+    const width = Math.max(120, Math.floor(rect.width));
+    const height = Math.max(140, Math.floor(rect.height));
 
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
       canvas.width = Math.floor(width * dpr);
@@ -80,8 +89,8 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
     ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
-    const labelWidth = width < 480 ? 74 : 106;
-    const plotWidth = Math.max(100, width - labelWidth);
+    const labelWidth = width < 320 ? 44 : width < 480 ? 74 : 106;
+    const plotWidth = Math.max(60, width - labelWidth);
 
     const frame = stream.logicFrame;
     if (!frame || frame.lanes.length === 0) {
@@ -142,11 +151,12 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
       ctx.lineTo(width, Math.round(yBot) + 0.5);
       ctx.stroke();
 
-      // Channel label
+      // Channel label (compact D0..D15 on narrow side-by-side panes)
+      const shortLabel = width < 320 ? `D${lane.channel}` : lane.label;
       ctx.fillStyle = color;
       ctx.font = `600 ${laneH < 18 ? 9 : 11}px monospace`;
       ctx.textBaseline = 'middle';
-      ctx.fillText(lane.label, 8, yTop + laneH / 2);
+      ctx.fillText(shortLabel, 6, yTop + laneH / 2);
 
       // Determine level at startSample
       let level = lane.initial;
@@ -220,7 +230,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
     }
 
     ctx.restore();
-  }, [stream.logicFrame, zoom, pan, hoverNorm]);
+  }, [stream.logicFrame, zoom, pan, hoverNorm, viewportTick]);
 
   return (
     <section className="instrument-pane">
@@ -351,8 +361,8 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          const labelW = rect.width < 480 ? 74 : 106;
-          const plotW = Math.max(100, rect.width - labelW);
+          const labelW = rect.width < 320 ? 44 : rect.width < 480 ? 74 : 106;
+          const plotW = Math.max(60, rect.width - labelW);
           setHoverNorm((e.clientX - rect.left - labelW) / plotW);
           if (dragRef.current) {
             const dx = (e.clientX - dragRef.current.x) / plotW;

@@ -203,13 +203,13 @@ body,
 }
 
 .workspace-split-lr {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .workspace-split-tb {
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .instrument-pane {
@@ -382,9 +382,18 @@ body,
 }
 
 @media (max-width: 720px) {
-  .workspace-split-lr {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr 1fr;
+  .topbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .workspace {
+    gap: 5px;
+    padding: 5px;
+  }
+  .pane-header,
+  .control-strip {
+    padding: 5px 7px;
+    gap: 5px;
   }
   .hint-text {
     display: none;

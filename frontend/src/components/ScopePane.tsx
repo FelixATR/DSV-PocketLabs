@@ -40,7 +40,16 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0); // normalized -0.5..0.5
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
+  const [viewportTick, setViewportTick] = useState(0);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setViewportTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const info = stream.info ?? device;
   const cfg: ScopeConfig | null =
@@ -71,8 +80,8 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
 
     const dpr = window.devicePixelRatio || 1;
     const rect = container.getBoundingClientRect();
-    const width = Math.max(240, Math.floor(rect.width));
-    const height = Math.max(180, Math.floor(rect.height));
+    const width = Math.max(120, Math.floor(rect.width));
+    const height = Math.max(120, Math.floor(rect.height));
 
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
       canvas.width = Math.floor(width * dpr);
@@ -216,7 +225,7 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
     }
 
     ctx.restore();
-  }, [stream.scopeFrame, cfg, zoom, pan, hoverNorm]);
+  }, [stream.scopeFrame, cfg, zoom, pan, hoverNorm, viewportTick]);
 
   return (
     <section className="instrument-pane">
