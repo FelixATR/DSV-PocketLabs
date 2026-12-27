@@ -1,0 +1,10 @@
+# DSV-PocketLabs udev rules for non-root USB access on Linux
+# Install:
+#   sudo cp udev/60-dsv-pocketlabs.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# DreamSourceLab DSLogic U3Pro16
+SUBSYSTEM=="usb", ATTR{idVendor}=="2a0e", ATTR{idProduct}=="002a", MODE="0660", TAG+="uaccess"
+
+# DreamSourceLab DSCope U3P100
+SUBSYSTEM=="usb", ATTR{idVendor}=="2a0e", ATTR{idProduct}=="002b", MODE="0660", TAG+="uaccess"

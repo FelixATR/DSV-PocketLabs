@@ -2,7 +2,7 @@
 
 A clean-sheet, modern Linux-friendly rewrite of the DreamSourceLab instrument software stack—built with a **Rust backend** and a responsive **browser Web UI**—specifically targeting DreamSourceLab's USB-C / USB 3.0 pocket lab pair: the **DSLogic U3Pro16** and **DSCope U3P100**.
 
-> **Status:** Early setup / Pre-Alpha — repository initialized, upstream references pulled, architecture finalized. Hardware driver & UI implementation coming next.
+> **Status:** Milestone 1 Complete — Multi-device Rust backend (`nusb` USB 3.0/2.0 scanner, SHA-256 firmware store, simultaneous demo sessions) and responsive Web UI (Tabs, Split L/R, Split T/B) are built and verified. Milestone 2 (live FX3/FPGA capture engine) is next.
 
 ## Why This Project Exists
 
@@ -60,12 +60,39 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 ## Architecture (Planned)
 
 - **`backend/` (Rust):**
-  - **USB & FPGA driver (`nusb`):** Native Rust async USB 3.0/2.0 transfers, device discovery, FPGA `.bin` bitstream upload, and hardware register/trigger control.
+  - **Multi-device session manager:** Runs independent async sessions per connected device (`DSLogic U3Pro16`, `DSCope U3P100`, and built-in demo/mock devices) so both instruments can run simultaneously without blocking each other.
+  - **USB & FPGA driver (`nusb`):** Native Rust async USB 3.0/2.0 transfers, device discovery, FPGA `.bin` bitstream upload (loaded from a local firmware cache rather than committed to git), and hardware register/trigger control.
   - **Capture & DSP engine:** Keeps full raw captures in Rust memory, performs hardware calibration/zeroing, FFT/measurements, and min/max viewport decimation.
   - **Protocol decoder bridge:** Feeds captures into upstream `sigrokproject/libsigrokdecode` Python decoders (SPI, I2C, UART, CAN, etc.).
   - **Local server:** Serves the built Web UI over HTTP and streams decimated waveform frames + decoded annotations over binary WebSockets.
 - **`frontend/` (TypeScript + React + Canvas/WebGL2):**
-  - Responsive, multi-screen waveform UI with smooth pan/zoom, triggers, cursors, measurements, and protocol decoder overlays.
+  - Responsive, multi-screen workspace supporting **simultaneous dual-device views** with instant switching between **Tabs**, **Split Left / Right**, and **Split Top / Bottom** layouts (plus multi-window support across monitors).
+  - Smooth pan/zoom, triggers, cursors, measurements, and protocol decoder overlays.
+
+---
+
+## Setup Prerequisites (Ubuntu 26.04 LTS)
+
+1. **Toolchains (Rust + Node.js):**
+   ```bash
+   sudo apt update && sudo apt install -y build-essential rustc cargo nodejs npm
+   ```
+2. **FPGA Bitstreams (not committed to git):**
+   ```bash
+   ./scripts/fetch-firmware.sh
+   ```
+   Downloads/copies `DSLogicU3Pro16.bin` and `DSCopeU3P100.bin` into `~/.local/share/dsv-pocketlabs/firmware/` and verifies their SHA-256 checksums.
+3. **Linux USB permissions (`udev`):**
+   ```bash
+   sudo cp udev/60-dsv-pocketlabs.rules /etc/udev/rules.d/
+   sudo udevadm control --reload-rules && sudo udevadm trigger
+   ```
+
+4. **Run the app (Milestone 1):**
+   ```bash
+   ./scripts/run.sh
+   ```
+   Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another device on your LAN).
 
 ---
 
@@ -73,11 +100,11 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 
 - [x] Select architecture (Rust backend + Browser Web UI) and pull upstream reference repos (`DSView`, `libsigrokdecode`)
 - [x] Initialize public repository and document device support scope
-- [ ] Set up Rust & Node/TypeScript toolchains and Linux `udev` rules for `2A0E:002A` & `2A0E:002B`
-- [ ] Implement USB discovery, link-speed detection, and FPGA bitstream upload
-- [ ] Implement capture engine & hardware verification for **DSLogic U3Pro16** and **DSCope U3P100**
-- [ ] Build responsive Web UI waveform viewer with binary WebSocket streaming
-- [ ] Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders
+- [x] Set up Rust & Node/TypeScript toolchains and local SHA-256-verified firmware cache
+- [x] Milestone 1: Scaffold Rust multi-device backend (with `UsbTransport` abstraction, live USB 3.0/2.0 scanner, and built-in Demo U3Pro16 & U3P100) + responsive Web UI (Tabs, Split L/R, Split T/B)
+- [ ] Milestone 2: Implement full USB 3.0/2.0 FPGA upload, trigger, and capture engine for **DSLogic U3Pro16** and **DSCope U3P100** (verify with physical hardware + Linux `udev` rules)
+- [ ] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (SPI, I2C, UART, CAN, etc.)
+- [ ] Future Goal (Android): Build a parallel Android app allowing direct USB-C OTG connection of the **DSLogic U3Pro16** or **DSCope U3P100** to a phone or tablet, reusing the Rust hardware core (via Android `UsbManager` file descriptors) and the responsive Web UI
 
 ---
 
