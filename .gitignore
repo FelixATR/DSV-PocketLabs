@@ -1,0 +1,26 @@
+# Upstream reference clones (kept locally, not tracked in this repo)
+reference/
+
+# Rust
+/target/
+backend/target/
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Python (decoder bridge / venv)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
