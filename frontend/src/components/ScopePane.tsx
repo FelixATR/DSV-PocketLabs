@@ -30,9 +30,17 @@ function formatFreq(hz: number): string {
 
 interface ScopePaneProps {
   device: DeviceInfo;
+  devices?: DeviceInfo[];
+  onSelectDevice?: (id: string) => void;
+  compactControls?: boolean;
 }
 
-export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
+export const ScopePane: React.FC<ScopePaneProps> = ({
+  device,
+  devices,
+  onSelectDevice,
+  compactControls = false,
+}) => {
   const stream = useDeviceStream(device.id);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -41,6 +49,7 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
   const [pan, setPan] = useState(0); // normalized -0.5..0.5
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
 
   useEffect(() => {
@@ -227,15 +236,32 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
     ctx.restore();
   }, [stream.scopeFrame, cfg, zoom, pan, hoverNorm, viewportTick]);
 
+  const showControls = !compactControls && controlsOpen;
+
   return (
     <section className="instrument-pane">
       <header className="pane-header">
         <div className="pane-title-group">
           <span className={`status-dot ${info.running ? 'live' : 'idle'}`} />
-          <h2>{info.name}</h2>
+          {devices && onSelectDevice ? (
+            <select
+              className="pane-device-select"
+              value={device.id}
+              onChange={(e) => onSelectDevice(e.target.value)}
+              aria-label="Select pane device"
+            >
+              {devices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <h2>{info.name}</h2>
+          )}
           <span className="badge badge-speed">{info.usb_speed_label}</span>
           <span className="badge badge-muted">
-            {stream.connected ? `${stream.fps} fps` : 'connecting...'}
+            {stream.connected ? `${stream.fps}fps` : '...'}
           </span>
           {zoom > 1 && (
             <button
@@ -245,11 +271,20 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
                 setPan(0);
               }}
             >
-              Reset {zoom.toFixed(1)}×
+              {zoom.toFixed(1)}×
             </button>
           )}
         </div>
         <div className="pane-actions">
+          {!compactControls && (
+            <button
+              className="btn-xs"
+              onClick={() => setControlsOpen((o) => !o)}
+              title="Show/hide controls"
+            >
+              {controlsOpen ? '▴' : '⚙'}
+            </button>
+          )}
           <button
             className={`btn btn-sm ${info.running ? 'btn-active' : ''}`}
             onClick={() => stream.sendControl(info.running ? 'stop' : 'run')}
@@ -257,12 +292,12 @@ export const ScopePane: React.FC<ScopePaneProps> = ({ device }) => {
             {info.running ? 'Stop' : 'Run'}
           </button>
           <button className="btn btn-sm" onClick={() => stream.sendControl('single')}>
-            Single
+            1×
           </button>
         </div>
       </header>
 
-      {cfg && (
+      {cfg && showControls && (
         <div className="control-strip">
           <label className="ctrl">
             <span>Timebase</span>

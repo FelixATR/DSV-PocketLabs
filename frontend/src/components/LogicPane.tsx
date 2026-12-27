@@ -30,9 +30,17 @@ function formatRate(hz: number): string {
 
 interface LogicPaneProps {
   device: DeviceInfo;
+  devices?: DeviceInfo[];
+  onSelectDevice?: (id: string) => void;
+  compactControls?: boolean;
 }
 
-export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
+export const LogicPane: React.FC<LogicPaneProps> = ({
+  device,
+  devices,
+  onSelectDevice,
+  compactControls = false,
+}) => {
   const stream = useDeviceStream(device.id);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -41,6 +49,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
   const [pan, setPan] = useState(0); // normalized 0..1 start offset
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
 
   useEffect(() => {
@@ -89,7 +98,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
     ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
-    const labelWidth = width < 320 ? 44 : width < 480 ? 74 : 106;
+    const labelWidth = width < 360 ? 28 : width < 640 ? 64 : 88;
     const plotWidth = Math.max(60, width - labelWidth);
 
     const frame = stream.logicFrame;
@@ -151,12 +160,12 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
       ctx.lineTo(width, Math.round(yBot) + 0.5);
       ctx.stroke();
 
-      // Channel label (compact D0..D15 on narrow side-by-side panes)
-      const shortLabel = width < 320 ? `D${lane.channel}` : lane.label;
+      // Channel label (compact D0..D15 on narrow side-by-side panes, tight gutter)
+      const shortLabel = width < 360 ? `D${lane.channel}` : lane.label;
       ctx.fillStyle = color;
-      ctx.font = `600 ${laneH < 18 ? 9 : 11}px monospace`;
+      ctx.font = `600 ${laneH < 15 ? 8.5 : laneH < 20 ? 9.5 : 10.5}px monospace`;
       ctx.textBaseline = 'middle';
-      ctx.fillText(shortLabel, 6, yTop + laneH / 2);
+      ctx.fillText(shortLabel, 3, yTop + laneH / 2);
 
       // Determine level at startSample
       let level = lane.initial;
@@ -232,15 +241,32 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
     ctx.restore();
   }, [stream.logicFrame, zoom, pan, hoverNorm, viewportTick]);
 
+  const showControls = !compactControls && controlsOpen;
+
   return (
     <section className="instrument-pane">
       <header className="pane-header">
         <div className="pane-title-group">
           <span className={`status-dot ${info.running ? 'live' : 'idle'}`} />
-          <h2>{info.name}</h2>
+          {devices && onSelectDevice ? (
+            <select
+              className="pane-device-select"
+              value={device.id}
+              onChange={(e) => onSelectDevice(e.target.value)}
+              aria-label="Select pane device"
+            >
+              {devices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <h2>{info.name}</h2>
+          )}
           <span className="badge badge-speed">{info.usb_speed_label}</span>
           <span className="badge badge-muted">
-            {stream.connected ? `${stream.fps} fps` : 'connecting...'}
+            {stream.connected ? `${stream.fps}fps` : '...'}
           </span>
           {zoom !== 2 && (
             <button
@@ -250,11 +276,20 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
                 setPan(0);
               }}
             >
-              Reset {zoom.toFixed(1)}×
+              {zoom.toFixed(1)}×
             </button>
           )}
         </div>
         <div className="pane-actions">
+          {!compactControls && (
+            <button
+              className="btn-xs"
+              onClick={() => setControlsOpen((o) => !o)}
+              title="Show/hide controls"
+            >
+              {controlsOpen ? '▴' : '⚙'}
+            </button>
+          )}
           <button
             className={`btn btn-sm ${info.running ? 'btn-active' : ''}`}
             onClick={() => stream.sendControl(info.running ? 'stop' : 'run')}
@@ -262,12 +297,12 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
             {info.running ? 'Stop' : 'Run'}
           </button>
           <button className="btn btn-sm" onClick={() => stream.sendControl('single')}>
-            Single
+            1×
           </button>
         </div>
       </header>
 
-      {cfg && (
+      {cfg && showControls && (
         <div className="control-strip">
           <label className="ctrl">
             <span>Mode</span>
@@ -361,7 +396,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({ device }) => {
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          const labelW = rect.width < 320 ? 44 : rect.width < 480 ? 74 : 106;
+          const labelW = rect.width < 360 ? 28 : rect.width < 640 ? 64 : 88;
           const plotW = Math.max(60, rect.width - labelW);
           setHoverNorm((e.clientX - rect.left - labelW) / plotW);
           if (dragRef.current) {
