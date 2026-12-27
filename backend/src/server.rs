@@ -116,14 +116,16 @@ async fn handle_ws_device(socket: WebSocket, state: AppState, id: String) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = session.tx.subscribe();
 
-    // Send initial state snapshot and one initial frame right away
+    // Send initial state snapshot and (for demo devices) one initial frame right away
     let initial_state = session.state_message(state.sessions.firmware_store()).await;
     if let Ok(text) = serde_json::to_string(&initial_state) {
         if sender.send(Message::Text(text.into())).await.is_err() {
             return;
         }
     }
-    session.emit_one_frame().await;
+    if session.is_demo {
+        session.emit_one_frame(state.sessions.firmware_store()).await;
+    }
 
     let send_task = tokio::spawn(async move {
         while let Ok(msg) = rx.recv().await {

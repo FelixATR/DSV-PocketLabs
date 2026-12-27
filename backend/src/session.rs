@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::{broadcast, RwLock};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::demo::{generate_demo_logic_frame, generate_demo_scope_frame};
 use crate::firmware::{FirmwareInventory, FirmwareStore};
@@ -12,7 +12,14 @@ use crate::model::{
     supported_modes_for, ControlAction, DeviceConfig, DeviceInfo, DeviceKind, LogicConfig,
     ScopeConfig, UsbSpeed, WsServerMessage, DSL_VENDOR_ID,
 };
-use crate::usb::scan_supported_usb_devices;
+use crate::usb::dslogic::DsLogicU3Pro16;
+use crate::usb::dscope::DsScopeU3P100;
+use crate::usb::{scan_supported_usb_devices, NusbTransport};
+
+enum PhysicalDriver {
+    Logic(DsLogicU3Pro16<NusbTransport>),
+    Scope(DsScopeU3P100<NusbTransport>),
+}
 
 pub struct DeviceSession {
     pub id: String,
@@ -29,6 +36,7 @@ pub struct DeviceSession {
     pub seq: AtomicU64,
     pub config: RwLock<DeviceConfig>,
     pub tx: broadcast::Sender<WsServerMessage>,
+    hw_driver: Arc<Mutex<Option<PhysicalDriver>>>,
 }
 
 impl DeviceSession {
@@ -63,6 +71,7 @@ impl DeviceSession {
             seq: AtomicU64::new(0),
             config: RwLock::new(default_cfg),
             tx,
+            hw_driver: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -94,32 +103,142 @@ impl DeviceSession {
         }
     }
 
-    pub async fn emit_one_frame(&self) {
+    pub async fn stop_hardware(&self) {
+        if self.is_demo {
+            return;
+        }
+        let drv_arc = Arc::clone(&self.hw_driver);
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(guard) = drv_arc.lock() {
+                if let Some(drv) = guard.as_ref() {
+                    match drv {
+                        PhysicalDriver::Logic(d) => d.stop(),
+                        PhysicalDriver::Scope(d) => d.stop(),
+                    }
+                }
+            }
+        })
+        .await;
+    }
+
+    pub async fn emit_one_frame(&self, firmware: &FirmwareStore) {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let cfg = self.config.read().await.clone();
 
-        if !self.is_demo {
-            // Milestone 2 wires live FX3/FPGA register & bulk transfer engine here.
-            let _ = self.tx.send(WsServerMessage::Notice {
-                level: "info".into(),
-                message: format!(
-                    "{} detected on {}. Live FPGA capture engine arrives in Milestone 2.",
-                    self.name,
-                    self.usb_speed.label()
-                ),
-            });
+        if self.is_demo {
+            let msg = match cfg {
+                DeviceConfig::Scope(sc) => {
+                    WsServerMessage::ScopeFrame(generate_demo_scope_frame(&self.id, seq, &sc))
+                }
+                DeviceConfig::Logic(lc) => {
+                    WsServerMessage::LogicFrame(generate_demo_logic_frame(&self.id, seq, &lc))
+                }
+            };
+            let _ = self.tx.send(msg);
             return;
         }
 
-        let msg = match cfg {
-            DeviceConfig::Scope(sc) => {
-                WsServerMessage::ScopeFrame(generate_demo_scope_frame(&self.id, seq, &sc))
-            }
-            DeviceConfig::Logic(lc) => {
-                WsServerMessage::LogicFrame(generate_demo_logic_frame(&self.id, seq, &lc))
-            }
+        // Physical USB hardware path (DSLogic U3Pro16 / DSCope U3P100)
+        let Some((bus, address)) = self.bus.zip(self.address) else {
+            return;
         };
-        let _ = self.tx.send(msg);
+        let kind = self.kind;
+        let device_id = self.id.clone();
+        let drv_arc = Arc::clone(&self.hw_driver);
+        let fw_store = firmware.clone();
+        let tx = self.tx.clone();
+
+        let result = tokio::task::spawn_blocking(move || -> Result<WsServerMessage, String> {
+            let mut guard = drv_arc
+                .lock()
+                .map_err(|_| "Hardware driver mutex poisoned".to_string())?;
+
+            if guard.is_none() {
+                let transport = NusbTransport::open_by_bus_address(bus, address, kind)?;
+                match kind {
+                    DeviceKind::LogicU3Pro16 => {
+                        let drv = DsLogicU3Pro16::open(transport, &fw_store)?;
+                        let info_msg = format!(
+                            "DSLogic U3Pro16 ready (FX3 FW {}.{}, FPGA {})",
+                            drv.init_info.fw_major,
+                            drv.init_info.fw_minor,
+                            if drv.init_info.was_already_configured {
+                                "already loaded"
+                            } else {
+                                "bitstream uploaded"
+                            }
+                        );
+                        info!("{info_msg}");
+                        let _ = tx.send(WsServerMessage::Notice {
+                            level: "info".into(),
+                            message: info_msg,
+                        });
+                        *guard = Some(PhysicalDriver::Logic(drv));
+                    }
+                    DeviceKind::ScopeU3P100 => {
+                        let drv = DsScopeU3P100::open(transport, &fw_store)?;
+                        let cal_loaded = drv.cal[0].loaded_from_flash || drv.cal[1].loaded_from_flash;
+                        let info_msg = format!(
+                            "DSCope U3P100 ready (FX3 FW {}.{}, FPGA {}, {})",
+                            drv.init_info.fw_major,
+                            drv.init_info.fw_minor,
+                            if drv.init_info.was_already_configured {
+                                "already loaded"
+                            } else {
+                                "bitstream uploaded"
+                            },
+                            if cal_loaded {
+                                "flash calibration loaded"
+                            } else {
+                                "using default VGA table"
+                            }
+                        );
+                        info!("{info_msg}");
+                        let _ = tx.send(WsServerMessage::Notice {
+                            level: "info".into(),
+                            message: info_msg,
+                        });
+                        *guard = Some(PhysicalDriver::Scope(drv));
+                    }
+                }
+            }
+
+            match (guard.as_mut(), cfg) {
+                (Some(PhysicalDriver::Logic(drv)), DeviceConfig::Logic(lc)) => {
+                    let frame = drv.capture_frame(&device_id, seq, &lc)?;
+                    Ok(WsServerMessage::LogicFrame(frame))
+                }
+                (Some(PhysicalDriver::Scope(drv)), DeviceConfig::Scope(sc)) => {
+                    let frame = drv.capture_frame(&device_id, seq, &sc)?;
+                    Ok(WsServerMessage::ScopeFrame(frame))
+                }
+                _ => Err("Driver/config type mismatch".into()),
+            }
+        })
+        .await;
+
+        match result {
+            Ok(Ok(msg)) => {
+                let _ = self.tx.send(msg);
+            }
+            Ok(Err(err)) => {
+                error!("Hardware capture error on {}: {err}", self.id);
+                // Pause continuous run on error and drop handle so next Run retries cleanly
+                self.running.store(false, Ordering::Relaxed);
+                if let Ok(mut guard) = self.hw_driver.lock() {
+                    *guard = None;
+                }
+                let _ = self.tx.send(WsServerMessage::Notice {
+                    level: "error".into(),
+                    message: err,
+                });
+                let _ = self.tx.send(self.state_message(firmware).await);
+            }
+            Err(join_err) => {
+                error!("Hardware task panic on {}: {join_err}", self.id);
+                self.running.store(false, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -180,7 +299,6 @@ impl SessionManager {
             let mut interval = tokio::time::interval(Duration::from_millis(65));
             loop {
                 interval.tick().await;
-                // Stop task if session was removed during rescan
                 if !manager.sessions.read().await.contains_key(&session.id) {
                     break;
                 }
@@ -190,7 +308,7 @@ impl SessionManager {
                 let is_running = session.running.load(Ordering::Relaxed);
                 let is_single = session.single_shot.swap(false, Ordering::Relaxed);
                 if is_running || is_single {
-                    session.emit_one_frame().await;
+                    session.emit_one_frame(&manager.firmware).await;
                     if is_single && !is_running {
                         let _ = session
                             .tx
@@ -247,12 +365,7 @@ impl SessionManager {
     pub async fn list_devices(&self) -> Vec<DeviceInfo> {
         let map = self.sessions.read().await;
         let mut list: Vec<DeviceInfo> = map.values().map(|s| s.info(&self.firmware)).collect();
-        // Sort physical USB devices first, then Scope, then Logic
-        list.sort_by(|a, b| {
-            a.is_demo
-                .cmp(&b.is_demo)
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        list.sort_by(|a, b| a.is_demo.cmp(&b.is_demo).then_with(|| a.id.cmp(&b.id)));
         list
     }
 
@@ -276,11 +389,12 @@ impl SessionManager {
             ControlAction::Stop => {
                 sess.running.store(false, Ordering::Relaxed);
                 sess.single_shot.store(false, Ordering::Relaxed);
+                sess.stop_hardware().await;
             }
             ControlAction::Single => {
                 sess.running.store(false, Ordering::Relaxed);
                 sess.single_shot.store(true, Ordering::Relaxed);
-                sess.emit_one_frame().await;
+                sess.emit_one_frame(&self.firmware).await;
             }
         }
         let state = sess.state_message(&self.firmware).await;
@@ -310,9 +424,9 @@ impl SessionManager {
         *sess.config.write().await = config.clone();
         let state = sess.state_message(&self.firmware).await;
         let _ = sess.tx.send(state);
-        // Immediately push an updated frame if paused so UI changes reflect live
-        if !sess.running.load(Ordering::Relaxed) {
-            sess.emit_one_frame().await;
+        // Immediately push an updated frame for demo devices when paused
+        if sess.is_demo && !sess.running.load(Ordering::Relaxed) {
+            sess.emit_one_frame(&self.firmware).await;
         }
         Ok(config)
     }

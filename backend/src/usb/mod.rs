@@ -1,6 +1,17 @@
+pub mod dslogic;
+pub mod dscope;
+pub mod protocol;
+
+use std::time::Duration;
+
+use nusb::transfer::{Control, ControlType, Recipient, RequestBuffer};
+use nusb::Interface;
+
 use crate::model::{
     DeviceKind, UsbSpeed, DSCOPE_U3P100_PID, DSLOGIC_U3PRO16_PID, DSL_VENDOR_ID,
 };
+
+pub const USB_INTERFACE: u8 = 0;
 
 /// Platform-agnostic USB transport abstraction.
 ///
@@ -8,25 +19,191 @@ use crate::model::{
 /// Android's `UsbManager` hands an open file descriptor to an implementation
 /// of this same trait (or `nusb::Device::from_fd`), allowing the entire
 /// DreamSourceLab FPGA protocol & DSP core to be reused across desktop and mobile.
-#[allow(dead_code)]
 pub trait UsbTransport: Send + Sync {
     fn link_speed(&self) -> UsbSpeed;
+
     fn control_out(
         &self,
         request: u8,
         value: u16,
         index: u16,
         data: &[u8],
+        timeout: Duration,
     ) -> Result<usize, String>;
+
     fn control_in(
         &self,
         request: u8,
         value: u16,
         index: u16,
-        length: usize,
+        length: u16,
+        timeout: Duration,
     ) -> Result<Vec<u8>, String>;
-    fn bulk_out(&self, endpoint: u8, data: &[u8]) -> Result<usize, String>;
-    fn bulk_in(&self, endpoint: u8, length: usize) -> Result<Vec<u8>, String>;
+
+    fn bulk_out(
+        &self,
+        endpoint: u8,
+        data: &[u8],
+        timeout: Duration,
+    ) -> Result<usize, String>;
+
+    fn bulk_in(
+        &self,
+        endpoint: u8,
+        length: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String>;
+}
+
+/// Real Linux/desktop USB transport powered by pure-Rust `nusb`.
+pub struct NusbTransport {
+    interface: Interface,
+    speed: UsbSpeed,
+    runtime: tokio::runtime::Handle,
+}
+
+impl NusbTransport {
+    pub fn open_by_bus_address(
+        bus: u8,
+        address: u8,
+        expected_kind: DeviceKind,
+    ) -> Result<Self, String> {
+        let runtime = tokio::runtime::Handle::current();
+        let devices =
+            nusb::list_devices().map_err(|e| format!("USB enumeration failed: {e}"))?;
+
+        let target = devices
+            .into_iter()
+            .find(|d| {
+                d.vendor_id() == DSL_VENDOR_ID
+                    && d.product_id() == expected_kind.product_id()
+                    && d.bus_number() == bus
+                    && d.device_address() == address
+            })
+            .ok_or_else(|| {
+                format!(
+                    "{} not found on USB bus {bus} address {address}",
+                    expected_kind.display_name()
+                )
+            })?;
+
+        let speed = map_nusb_speed(target.speed());
+        let device = target.open().map_err(|e| {
+            let msg = e.to_string();
+            if msg.to_lowercase().contains("permission") || msg.contains("EACCES") {
+                format!(
+                    "Permission denied opening {} (bus {bus}:{address}). Install udev/60-dsv-pocketlabs.rules and replug the device: {msg}",
+                    expected_kind.display_name()
+                )
+            } else {
+                format!("Failed to open USB device: {msg}")
+            }
+        })?;
+
+        let interface = device
+            .claim_interface(USB_INTERFACE)
+            .map_err(|e| format!("Failed to claim USB interface {USB_INTERFACE}: {e}"))?;
+
+        Ok(Self {
+            interface,
+            speed,
+            runtime,
+        })
+    }
+}
+
+impl UsbTransport for NusbTransport {
+    fn link_speed(&self) -> UsbSpeed {
+        self.speed
+    }
+
+    fn control_out(
+        &self,
+        request: u8,
+        value: u16,
+        index: u16,
+        data: &[u8],
+        timeout: Duration,
+    ) -> Result<usize, String> {
+        let req = Control {
+            control_type: ControlType::Vendor,
+            recipient: Recipient::Device,
+            request,
+            value,
+            index,
+        };
+        self.interface
+            .control_out_blocking(req, data, timeout)
+            .map_err(|e| format!("USB control_out(0x{request:02x}) failed: {e}"))
+    }
+
+    fn control_in(
+        &self,
+        request: u8,
+        value: u16,
+        index: u16,
+        length: u16,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        let req = Control {
+            control_type: ControlType::Vendor,
+            recipient: Recipient::Device,
+            request,
+            value,
+            index,
+        };
+        let mut buf = vec![0u8; length as usize];
+        let n = self
+            .interface
+            .control_in_blocking(req, &mut buf, timeout)
+            .map_err(|e| format!("USB control_in(0x{request:02x}) failed: {e}"))?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+
+    fn bulk_out(
+        &self,
+        endpoint: u8,
+        data: &[u8],
+        timeout: Duration,
+    ) -> Result<usize, String> {
+        let fut = self.interface.bulk_out(endpoint, data.to_vec());
+        let completion = self
+            .runtime
+            .block_on(tokio::time::timeout(timeout, fut))
+            .map_err(|_| format!("USB bulk_out(0x{endpoint:02x}) timed out after {timeout:?}"))?;
+        completion
+            .status
+            .map_err(|e| format!("USB bulk_out(0x{endpoint:02x}) failed: {e}"))?;
+        Ok(completion.data.actual_length())
+    }
+
+    fn bulk_in(
+        &self,
+        endpoint: u8,
+        length: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        let fut = self
+            .interface
+            .bulk_in(endpoint, RequestBuffer::new(length));
+        let completion = self
+            .runtime
+            .block_on(tokio::time::timeout(timeout, fut))
+            .map_err(|_| format!("USB bulk_in(0x{endpoint:02x}) timed out after {timeout:?}"))?;
+        completion
+            .status
+            .map_err(|e| format!("USB bulk_in(0x{endpoint:02x}) failed: {e}"))?;
+        Ok(completion.data)
+    }
+}
+
+fn map_nusb_speed(speed: Option<nusb::Speed>) -> UsbSpeed {
+    match speed {
+        Some(nusb::Speed::Super) | Some(nusb::Speed::SuperPlus) => UsbSpeed::SuperSpeed,
+        Some(nusb::Speed::High) => UsbSpeed::HighSpeed,
+        _ => UsbSpeed::HighSpeed,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -59,12 +236,7 @@ pub fn scan_supported_usb_devices() -> Result<Vec<DiscoveredUsbDevice>, String> 
             _ => continue,
         };
 
-        let usb_speed = match info.speed() {
-            Some(nusb::Speed::Super) | Some(nusb::Speed::SuperPlus) => UsbSpeed::SuperSpeed,
-            Some(nusb::Speed::High) => UsbSpeed::HighSpeed,
-            _ => UsbSpeed::HighSpeed,
-        };
-
+        let usb_speed = map_nusb_speed(info.speed());
         let bus = info.bus_number();
         let address = info.device_address();
         let slug = match kind {
