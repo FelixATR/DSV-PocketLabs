@@ -38,6 +38,7 @@ async fn main() {
             let candidates = [
                 PathBuf::from("frontend/dist"),
                 PathBuf::from("../frontend/dist"),
+                PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/dist")),
             ];
             candidates.into_iter().find(|p| p.is_dir())
         });
