@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDeviceStream } from '../hooks/useDeviceStream';
-import type { DeviceInfo, LogicConfig } from '../types';
+import type {
+  ActiveDecoder,
+  DecodedAnnotation,
+  DecoderCatalogEntry,
+  DecoderStatusResponse,
+  DeviceInfo,
+  LogicConfig,
+} from '../types';
 
 const SAMPLE_RATES_HZ = [
   1_000_000,
@@ -13,6 +20,27 @@ const SAMPLE_RATES_HZ = [
   500_000_000,
 ];
 
+const QUICK_PRESETS: Record<string, ActiveDecoder> = {
+  spi: {
+    id: 'dec-spi-1',
+    decoder_id: 'spi',
+    channels: { clk: 0, mosi: 1, miso: 2, cs: 3 },
+    options: {},
+  },
+  i2c: {
+    id: 'dec-i2c-1',
+    decoder_id: 'i2c',
+    channels: { scl: 4, sda: 5 },
+    options: {},
+  },
+  uart: {
+    id: 'dec-uart-1',
+    decoder_id: 'uart',
+    channels: { tx: 6, rx: 7 },
+    options: { baudrate: 5_000_000, format: 'ascii' },
+  },
+};
+
 function laneColor(channel: number): string {
   if (channel <= 3) return '#f59e0b'; // SPI
   if (channel <= 5) return '#22d3ee'; // I2C
@@ -21,11 +49,47 @@ function laneColor(channel: number): string {
   return '#60a5fa'; // BUS
 }
 
+function protocolColor(decoderId: string, cls: number): { fill: string; stroke: string; text: string } {
+  const palette: Record<string, string[]> = {
+    spi: ['#d97706', '#f59e0b', '#b45309', '#fbbf24'],
+    i2c: ['#0891b2', '#06b6d4', '#0284c7', '#14b8a6'],
+    uart: ['#7c3aed', '#8b5cf6', '#6d28d9', '#a78bfa'],
+  };
+  const group = palette[decoderId] ?? ['#059669', '#2563eb', '#0284c7', '#4f46e5'];
+  const base = group[cls % group.length];
+  return {
+    fill: `${base}36`,
+    stroke: base,
+    text: '#f8fafc',
+  };
+}
+
 function formatRate(hz: number): string {
   if (hz >= 1_000_000_000) return `${hz / 1_000_000_000} GHz`;
   if (hz >= 1_000_000) return `${hz / 1_000_000} MHz`;
   if (hz >= 1_000) return `${hz / 1_000} kHz`;
   return `${hz} Hz`;
+}
+
+function drawBeveledPill(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+) {
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const midY = (y0 + y1) * 0.5;
+  const bevel = Math.min(5, w * 0.25, h * 0.45);
+  ctx.beginPath();
+  ctx.moveTo(x0 + bevel, y0);
+  ctx.lineTo(x1 - bevel, y0);
+  ctx.lineTo(x1, midY);
+  ctx.lineTo(x1 - bevel, y1);
+  ctx.lineTo(x0 + bevel, y1);
+  ctx.lineTo(x0, midY);
+  ctx.closePath();
 }
 
 interface LogicPaneProps {
@@ -45,11 +109,15 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const [zoom, setZoom] = useState(2);
-  const [pan, setPan] = useState(0); // normalized 0..1 start offset
+  const [zoom, setZoom] = useState(4);
+  const [pan, setPan] = useState(0);
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
   const [controlsOpen, setControlsOpen] = useState(true);
+  const [decoderPickerOpen, setDecoderPickerOpen] = useState(false);
+  const [catalog, setCatalog] = useState<DecoderCatalogEntry[]>([]);
+  const [selectedNewDecoder, setSelectedNewDecoder] = useState<string>('pwm');
+  const [newChMap, setNewChMap] = useState<Record<string, number>>({});
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
 
   useEffect(() => {
@@ -58,6 +126,21 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     const ro = new ResizeObserver(() => setViewportTick((t) => t + 1));
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/decoders')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: DecoderStatusResponse | null) => {
+        if (active && data?.decoders) {
+          setCatalog(data.decoders);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const info = stream.info ?? device;
@@ -69,7 +152,41 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     stream.sendConfig({ ...cfg, ...patch, type: 'logic' });
   };
 
-  // Max allowed rate depends on mode (stream vs buffer) and USB link speed
+  const toggleQuickDecoder = (key: 'spi' | 'i2c' | 'uart') => {
+    if (!cfg) return;
+    const current = cfg.decoders ?? [];
+    const exists = current.some((d) => d.decoder_id === key);
+    const next = exists
+      ? current.filter((d) => d.decoder_id !== key)
+      : [...current, QUICK_PRESETS[key]];
+    updateCfg({ decoders: next });
+  };
+
+  const removeDecoder = (id: string) => {
+    if (!cfg) return;
+    updateCfg({ decoders: (cfg.decoders ?? []).filter((d) => d.id !== id) });
+  };
+
+  const selectedCatalogMeta = catalog.find((c) => c.id === selectedNewDecoder);
+
+  const addCustomDecoder = () => {
+    if (!cfg || !selectedCatalogMeta) return;
+    const channels: Record<string, number> = {};
+    selectedCatalogMeta.channels.forEach((ch, idx) => {
+      if (!ch.optional || newChMap[ch.id] !== undefined) {
+        channels[ch.id] = newChMap[ch.id] ?? idx;
+      }
+    });
+    const next: ActiveDecoder = {
+      id: `dec-${selectedCatalogMeta.id}-${Date.now() % 10000}`,
+      decoder_id: selectedCatalogMeta.id,
+      channels,
+      options: {},
+    };
+    updateCfg({ decoders: [...(cfg.decoders ?? []), next] });
+    setDecoderPickerOpen(false);
+  };
+
   const maxAllowedRate = info.supported_modes
     .filter((m) => (cfg ? m.mode === cfg.mode : true))
     .reduce((acc, m) => Math.max(acc, m.max_samplerate_hz), 20_000_000);
@@ -98,7 +215,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
-    const labelWidth = width < 360 ? 28 : width < 640 ? 74 : 92;
+    const labelWidth = width < 360 ? 34 : width < 640 ? 74 : 96;
     const plotWidth = Math.max(60, width - labelWidth);
 
     const frame = stream.logicFrame;
@@ -110,8 +227,29 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       return;
     }
 
+    // Flatten visible decoded protocol rows (keep highest-value rows compactly below digital lanes)
+    const decodedRows: {
+      decoderId: string;
+      label: string;
+      annotations: DecodedAnnotation[];
+    }[] = [];
+    for (const track of frame.decoded ?? []) {
+      for (const row of track.rows) {
+        if (row.id.endsWith('-transfers')) continue;
+        decodedRows.push({
+          decoderId: track.decoder_id,
+          label: width < 360 ? track.decoder_id.toUpperCase() : `${track.name}: ${row.label}`,
+          annotations: row.annotations,
+        });
+      }
+    }
+
+    const protoRowH = decodedRows.length > 0 ? Math.min(22, Math.max(15, Math.floor((height * 0.34) / decodedRows.length))) : 0;
+    const protoTotalH = decodedRows.length * protoRowH;
+    const digitalTotalH = Math.max(60, height - protoTotalH);
     const laneCount = frame.lanes.length;
-    const laneH = height / laneCount;
+    const laneH = digitalTotalH / laneCount;
+
     const totalSamples = frame.num_samples;
     const visibleSamples = Math.max(32, totalSamples / zoom);
     const startSample = Math.max(
@@ -138,36 +276,32 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     }
     ctx.stroke();
 
-    // Render each digital lane from exact edge transitions
+    // Render digital lanes
     frame.lanes.forEach((lane, idx) => {
       const yTop = idx * laneH;
       const yBot = yTop + laneH;
-      const pad = Math.max(3, laneH * 0.18);
+      const pad = Math.max(2, laneH * 0.18);
       const yHigh = yTop + pad;
       const yLow = yBot - pad;
       const color = laneColor(lane.channel);
 
-      // Alternating lane band
       if (idx % 2 === 1) {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.035)';
         ctx.fillRect(labelWidth, yTop, plotWidth, laneH);
       }
 
-      // Lane divider
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
       ctx.beginPath();
       ctx.moveTo(0, Math.round(yBot) + 0.5);
       ctx.lineTo(width, Math.round(yBot) + 0.5);
       ctx.stroke();
 
-      // Channel label (compact D0..D15 on narrow side-by-side panes, tight gutter)
       const shortLabel = width < 360 ? `D${lane.channel}` : lane.label;
       ctx.fillStyle = color;
-      ctx.font = `600 ${laneH < 15 ? 8.5 : laneH < 20 ? 9.5 : 10.5}px monospace`;
+      ctx.font = `600 ${laneH < 14 ? 8 : laneH < 19 ? 9.5 : 10.5}px monospace`;
       ctx.textBaseline = 'middle';
       ctx.fillText(shortLabel, 3, yTop + laneH / 2);
 
-      // Determine level at startSample
       let level = lane.initial;
       let edgeIdx = 0;
       while (edgeIdx < lane.edges.length && lane.edges[edgeIdx] <= startSample) {
@@ -175,14 +309,13 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
         edgeIdx++;
       }
 
-      // Draw crisp digital trace clipped to plot area
       ctx.save();
       ctx.beginPath();
       ctx.rect(labelWidth, yTop, plotWidth, laneH);
       ctx.clip();
 
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       let curX = labelWidth;
       let curY = level ? yHigh : yLow;
@@ -202,6 +335,79 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       ctx.stroke();
       ctx.restore();
     });
+
+    // Render upstream sigrok decoded protocol rows directly beneath digital lanes
+    if (decodedRows.length > 0) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(digitalTotalH) + 0.5);
+      ctx.lineTo(width, Math.round(digitalTotalH) + 0.5);
+      ctx.stroke();
+
+      decodedRows.forEach((row, rIdx) => {
+        const yTop = digitalTotalH + rIdx * protoRowH;
+        const yBot = yTop + protoRowH;
+        const baseColors = protocolColor(row.decoderId, 0);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+        ctx.fillRect(labelWidth, yTop, plotWidth, protoRowH);
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(0, Math.round(yBot) + 0.5);
+        ctx.lineTo(width, Math.round(yBot) + 0.5);
+        ctx.stroke();
+
+        // Row label clipped to gutter
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, yTop, labelWidth - 2, protoRowH);
+        ctx.clip();
+        ctx.fillStyle = baseColors.stroke;
+        ctx.font = `700 ${protoRowH < 18 ? 8.5 : 9.5}px monospace`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(row.label, 3, yTop + protoRowH / 2);
+        ctx.restore();
+
+        // Protocol annotation pills clipped to plot area
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(labelWidth, yTop, plotWidth, protoRowH);
+        ctx.clip();
+        ctx.font = `600 ${protoRowH < 18 ? 9 : 10}px monospace`;
+        ctx.textBaseline = 'middle';
+
+        for (const ann of row.annotations) {
+          if (ann.es < startSample || ann.ss > endSample) continue;
+          const x0 = Math.max(labelWidth, sampleToX(ann.ss));
+          const x1 = Math.min(width, Math.max(x0 + 3, sampleToX(ann.es)));
+          const segW = x1 - x0;
+          const col = protocolColor(row.decoderId, ann.cls);
+
+          drawBeveledPill(ctx, x0 + 0.5, x1 - 0.5, yTop + 1.5, yBot - 1.5);
+          ctx.fillStyle = col.fill;
+          ctx.fill();
+          ctx.strokeStyle = col.stroke;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          if (segW >= 14) {
+            const fullW = ctx.measureText(ann.text).width;
+            const shortW = ctx.measureText(ann.short_text).width;
+            let txt: string | null = null;
+            if (fullW + 8 <= segW) txt = ann.text;
+            else if (shortW + 6 <= segW) txt = ann.short_text;
+
+            if (txt) {
+              ctx.fillStyle = col.text;
+              const tw = ctx.measureText(txt).width;
+              ctx.fillText(txt, x0 + (segW - tw) * 0.5, yTop + protoRowH * 0.5);
+            }
+          }
+        }
+        ctx.restore();
+      });
+    }
 
     // Trigger marker line
     if (frame.trigger_sample >= startSample && frame.trigger_sample <= endSample) {
@@ -242,6 +448,11 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
   }, [stream.logicFrame, zoom, pan, hoverNorm, viewportTick]);
 
   const showControls = !compactControls && controlsOpen;
+  const activeDecoders = cfg?.decoders ?? [];
+  const totalDecodedCount = (stream.logicFrame?.decoded ?? []).reduce(
+    (sum, t) => sum + t.rows.reduce((s, r) => s + r.annotations.length, 0),
+    0,
+  );
 
   return (
     <section className="instrument-pane">
@@ -268,11 +479,11 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
           <span className="badge badge-muted">
             {stream.connected ? `${stream.fps}fps` : '...'}
           </span>
-          {zoom !== 2 && (
+          {zoom !== 4 && (
             <button
               className="btn-xs"
               onClick={() => {
-                setZoom(2);
+                setZoom(4);
                 setPan(0);
               }}
             >
@@ -345,6 +556,28 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
             </select>
           </label>
 
+          <div className="ctrl-group" title="Upstream sigrok protocol decoders">
+            {(['spi', 'i2c', 'uart'] as const).map((key) => {
+              const on = activeDecoders.some((d) => d.decoder_id === key);
+              return (
+                <button
+                  key={key}
+                  className={`chip ${on ? 'chip-on' : ''}`}
+                  onClick={() => toggleQuickDecoder(key)}
+                >
+                  {key.toUpperCase()}
+                </button>
+              );
+            })}
+            <button
+              className={`btn-xs ${decoderPickerOpen ? 'chip-on' : ''}`}
+              onClick={() => setDecoderPickerOpen((o) => !o)}
+              title={`Browse all ${catalog.length} upstream sigrok decoders`}
+            >
+              +PD ({catalog.length})
+            </button>
+          </div>
+
           <div className="ctrl-group">
             <button
               className={`chip ${cfg.enabled_channels === 0xffff ? 'chip-on' : ''}`}
@@ -368,7 +601,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
 
           {info.is_demo && (
             <label className="ctrl">
-              <span>Demo Pattern</span>
+              <span>Pattern</span>
               <select
                 value={cfg.demo_pattern}
                 onChange={(e) => updateCfg({ demo_pattern: e.target.value })}
@@ -377,6 +610,72 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
                 <option value="counter_stress">16-ch Counter Stress</option>
               </select>
             </label>
+          )}
+        </div>
+      )}
+
+      {decoderPickerOpen && showControls && (
+        <div className="decoder-drawer">
+          <div className="decoder-drawer-row">
+            <label className="ctrl">
+              <span>Upstream sigrok PD</span>
+              <select
+                value={selectedNewDecoder}
+                onChange={(e) => {
+                  setSelectedNewDecoder(e.target.value);
+                  setNewChMap({});
+                }}
+              >
+                {catalog.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.id})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selectedCatalogMeta?.channels.slice(0, 4).map((ch, idx) => (
+              <label key={ch.id} className="ctrl">
+                <span>
+                  {ch.name}
+                  {ch.optional ? '?' : ''}
+                </span>
+                <select
+                  value={newChMap[ch.id] ?? idx}
+                  onChange={(e) =>
+                    setNewChMap((m) => ({ ...m, [ch.id]: Number(e.target.value) }))
+                  }
+                >
+                  {Array.from({ length: 16 }, (_, n) => (
+                    <option key={n} value={n}>
+                      D{n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <button className="btn btn-primary" onClick={addCustomDecoder}>
+              Add
+            </button>
+          </div>
+          {activeDecoders.length > 0 && (
+            <div className="decoder-active-list">
+              {activeDecoders.map((d) => (
+                <span key={d.id} className="badge badge-speed">
+                  {d.decoder_id.toUpperCase()} (
+                  {Object.entries(d.channels)
+                    .map(([k, v]) => `${k}:D${v}`)
+                    .join(' ')}
+                  )
+                  <button
+                    className="decoder-rm"
+                    onClick={() => removeDecoder(d.id)}
+                    title="Remove decoder"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -396,7 +695,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          const labelW = rect.width < 360 ? 28 : rect.width < 640 ? 74 : 92;
+          const labelW = rect.width < 360 ? 34 : rect.width < 640 ? 74 : 96;
           const plotW = Math.max(60, rect.width - labelW);
           setHoverNorm((e.clientX - rect.left - labelW) / plotW);
           if (dragRef.current) {
@@ -419,7 +718,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       <footer className="measurements-bar">
         <span className="meas-pill">
           {stream.logicFrame
-            ? `${stream.logicFrame.lanes.length} ch · ${stream.logicFrame.num_samples} samples @ ${formatRate(stream.logicFrame.sample_rate_hz)}`
+            ? `${stream.logicFrame.lanes.length} ch · ${stream.logicFrame.num_samples} smp @ ${formatRate(stream.logicFrame.sample_rate_hz)} · ${activeDecoders.length} PD (${totalDecodedCount} ann)`
             : 'No capture yet'}
         </span>
         <span className="hint-text">Scroll to zoom · Drag to pan</span>

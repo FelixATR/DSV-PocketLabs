@@ -1,3 +1,4 @@
+mod decoders;
 mod demo;
 mod firmware;
 mod model;
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+use crate::decoders::DecoderEngine;
 use crate::firmware::FirmwareStore;
 use crate::server::{build_router, AppState};
 use crate::session::SessionManager;
@@ -54,10 +56,11 @@ async fn main() {
         );
     }
 
-    let sessions = SessionManager::new(firmware);
+    let decoders = DecoderEngine::discover();
+    let sessions = SessionManager::new(firmware, decoders.clone());
     sessions.init_default_sessions().await;
 
-    let app = build_router(AppState { sessions }, frontend_dist.clone());
+    let app = build_router(AppState { sessions, decoders }, frontend_dist.clone());
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()
         .expect("Invalid DSV_HOST/DSV_PORT bind address");

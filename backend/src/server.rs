@@ -12,18 +12,21 @@ use serde_json::json;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
+use crate::decoders::DecoderEngine;
 use crate::model::{ControlAction, ControlRequest, DeviceConfig, WsClientMessage};
 use crate::session::SessionManager;
 
 #[derive(Clone)]
 pub struct AppState {
     pub sessions: Arc<SessionManager>,
+    pub decoders: Arc<DecoderEngine>,
 }
 
 pub fn build_router(state: AppState, frontend_dist: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/api/health", get(health))
         .route("/api/firmware", get(firmware_inventory))
+        .route("/api/decoders", get(list_decoders))
         .route("/api/devices", get(list_devices))
         .route("/api/devices/rescan", post(rescan_devices))
         .route("/api/devices/{id}/control", post(control_device))
@@ -54,6 +57,17 @@ async fn health() -> impl IntoResponse {
 
 async fn firmware_inventory(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.sessions.firmware_inventory())
+}
+
+async fn list_decoders(State(state): State<AppState>) -> impl IntoResponse {
+    let eng = state.decoders.clone();
+    match tokio::task::spawn_blocking(move || eng.catalog()).await {
+        Ok(resp) => (StatusCode::OK, Json(json!(resp))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
 }
 
 async fn list_devices(State(state): State<AppState>) -> impl IntoResponse {
@@ -124,7 +138,12 @@ async fn handle_ws_device(socket: WebSocket, state: AppState, id: String) {
         }
     }
     if session.is_demo {
-        session.emit_one_frame(state.sessions.firmware_store()).await;
+        session
+            .emit_one_frame(
+                state.sessions.firmware_store(),
+                state.sessions.decoder_engine(),
+            )
+            .await;
     }
 
     let send_task = tokio::spawn(async move {

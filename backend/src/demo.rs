@@ -225,6 +225,7 @@ pub fn generate_demo_logic_frame(
         num_samples,
         trigger_sample,
         lanes,
+        decoded: Vec::new(),
     }
 }
 
@@ -317,20 +318,20 @@ fn build_demo_channel_edges(
                 }
             }
         }
-        // I2C_SDA (D5)
+        // I2C_SDA (D5): START + 0x50 Write + ACK + 0xCA + ACK + STOP
         5 => {
-            let i2c_stream: u32 = 0b0_1010000_0_0_11001010_0_1;
+            let i2c_stream: u32 = 0b1010000_0_0_11001010_0;
             for (i, b) in bits.iter_mut().enumerate() {
                 let frame_pos = (i + 120) % 640;
                 if frame_pos < 72 || frame_pos >= 452 {
                     *b = 1;
                 } else if frame_pos < 80 {
-                    *b = 0; // START condition
+                    *b = 0; // START condition (SDA falls while SCL high)
                 } else if frame_pos < 440 {
                     let sym = ((frame_pos - 80) / 20).min(17);
                     *b = ((i2c_stream >> (17 - sym)) & 1) as u8;
                 } else {
-                    *b = 0; // before STOP
+                    *b = 0; // hold low so SDA rises while SCL high at 452 (STOP)
                 }
             }
         }

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 pub const DSL_VENDOR_ID: u16 = 0x2A0E;
@@ -87,6 +89,41 @@ pub enum LogicCaptureMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActiveDecoder {
+    pub id: String,
+    pub decoder_id: String,
+    pub channels: HashMap<String, u8>,
+    #[serde(default)]
+    pub options: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecodedAnnotation {
+    pub ss: u32,
+    pub es: u32,
+    pub cls: u32,
+    pub text: String,
+    pub short_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecodedRow {
+    pub id: String,
+    pub label: String,
+    pub annotations: Vec<DecodedAnnotation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecodedTrack {
+    pub id: String,
+    pub decoder_id: String,
+    pub name: String,
+    pub rows: Vec<DecodedRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogicConfig {
     pub mode: LogicCaptureMode,
     pub sample_rate_hz: u64,
@@ -94,6 +131,8 @@ pub struct LogicConfig {
     pub threshold_v: f32,
     pub enabled_channels: u16,
     pub demo_pattern: String,
+    #[serde(default)]
+    pub decoders: Vec<ActiveDecoder>,
 }
 
 impl Default for LogicConfig {
@@ -105,8 +144,40 @@ impl Default for LogicConfig {
             threshold_v: 1.65,
             enabled_channels: 0xFFFF,
             demo_pattern: "mixed_protocols".to_string(),
+            decoders: default_demo_decoders(),
         }
     }
+}
+
+pub fn default_demo_decoders() -> Vec<ActiveDecoder> {
+    vec![
+        ActiveDecoder {
+            id: "dec-spi-1".into(),
+            decoder_id: "spi".into(),
+            channels: HashMap::from([
+                ("clk".into(), 0),
+                ("mosi".into(), 1),
+                ("miso".into(), 2),
+                ("cs".into(), 3),
+            ]),
+            options: HashMap::new(),
+        },
+        ActiveDecoder {
+            id: "dec-i2c-1".into(),
+            decoder_id: "i2c".into(),
+            channels: HashMap::from([("scl".into(), 4), ("sda".into(), 5)]),
+            options: HashMap::new(),
+        },
+        ActiveDecoder {
+            id: "dec-uart-1".into(),
+            decoder_id: "uart".into(),
+            channels: HashMap::from([("tx".into(), 6), ("rx".into(), 7)]),
+            options: HashMap::from([
+                ("baudrate".into(), serde_json::json!(5000000)),
+                ("format".into(), serde_json::json!("ascii")),
+            ]),
+        },
+    ]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +301,8 @@ pub struct LogicFrame {
     pub num_samples: u32,
     pub trigger_sample: u32,
     pub lanes: Vec<LogicLaneFrame>,
+    #[serde(default)]
+    pub decoded: Vec<DecodedTrack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

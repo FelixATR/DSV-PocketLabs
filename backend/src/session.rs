@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, RwLock};
 use tracing::{error, info, warn};
 
+use crate::decoders::DecoderEngine;
 use crate::demo::{generate_demo_logic_frame, generate_demo_scope_frame};
 use crate::firmware::{FirmwareInventory, FirmwareStore};
 use crate::model::{
@@ -121,7 +122,7 @@ impl DeviceSession {
         .await;
     }
 
-    pub async fn emit_one_frame(&self, firmware: &FirmwareStore) {
+    pub async fn emit_one_frame(&self, firmware: &FirmwareStore, decoders: &Arc<DecoderEngine>) {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let cfg = self.config.read().await.clone();
 
@@ -131,7 +132,20 @@ impl DeviceSession {
                     WsServerMessage::ScopeFrame(generate_demo_scope_frame(&self.id, seq, &sc))
                 }
                 DeviceConfig::Logic(lc) => {
-                    WsServerMessage::LogicFrame(generate_demo_logic_frame(&self.id, seq, &lc))
+                    let mut frame = generate_demo_logic_frame(&self.id, seq, &lc);
+                    if !lc.decoders.is_empty() {
+                        let eng = Arc::clone(decoders);
+                        let active = lc.decoders.clone();
+                        let frame_clone = frame.clone();
+                        if let Ok(decoded) = tokio::task::spawn_blocking(move || {
+                            eng.decode_logic_frame(&frame_clone, &active)
+                        })
+                        .await
+                        {
+                            frame.decoded = decoded;
+                        }
+                    }
+                    WsServerMessage::LogicFrame(frame)
                 }
             };
             let _ = self.tx.send(msg);
@@ -146,6 +160,7 @@ impl DeviceSession {
         let device_id = self.id.clone();
         let drv_arc = Arc::clone(&self.hw_driver);
         let fw_store = firmware.clone();
+        let dec_eng = Arc::clone(decoders);
         let tx = self.tx.clone();
 
         let result = tokio::task::spawn_blocking(move || -> Result<WsServerMessage, String> {
@@ -205,7 +220,10 @@ impl DeviceSession {
 
             match (guard.as_mut(), cfg) {
                 (Some(PhysicalDriver::Logic(drv)), DeviceConfig::Logic(lc)) => {
-                    let frame = drv.capture_frame(&device_id, seq, &lc)?;
+                    let mut frame = drv.capture_frame(&device_id, seq, &lc)?;
+                    if !lc.decoders.is_empty() {
+                        frame.decoded = dec_eng.decode_logic_frame(&frame, &lc.decoders);
+                    }
                     Ok(WsServerMessage::LogicFrame(frame))
                 }
                 (Some(PhysicalDriver::Scope(drv)), DeviceConfig::Scope(sc)) => {
@@ -244,13 +262,15 @@ impl DeviceSession {
 
 pub struct SessionManager {
     firmware: FirmwareStore,
+    decoders: Arc<DecoderEngine>,
     sessions: RwLock<HashMap<String, Arc<DeviceSession>>>,
 }
 
 impl SessionManager {
-    pub fn new(firmware: FirmwareStore) -> Arc<Self> {
+    pub fn new(firmware: FirmwareStore, decoders: Arc<DecoderEngine>) -> Arc<Self> {
         Arc::new(Self {
             firmware,
+            decoders,
             sessions: RwLock::new(HashMap::new()),
         })
     }
@@ -308,7 +328,9 @@ impl SessionManager {
                 let is_running = session.running.load(Ordering::Relaxed);
                 let is_single = session.single_shot.swap(false, Ordering::Relaxed);
                 if is_running || is_single {
-                    session.emit_one_frame(&manager.firmware).await;
+                    session
+                        .emit_one_frame(&manager.firmware, &manager.decoders)
+                        .await;
                     if is_single && !is_running {
                         let _ = session
                             .tx
@@ -394,7 +416,7 @@ impl SessionManager {
             ControlAction::Single => {
                 sess.running.store(false, Ordering::Relaxed);
                 sess.single_shot.store(true, Ordering::Relaxed);
-                sess.emit_one_frame(&self.firmware).await;
+                sess.emit_one_frame(&self.firmware, &self.decoders).await;
             }
         }
         let state = sess.state_message(&self.firmware).await;
@@ -426,7 +448,7 @@ impl SessionManager {
         let _ = sess.tx.send(state);
         // Immediately push an updated frame for demo devices when paused
         if sess.is_demo && !sess.running.load(Ordering::Relaxed) {
-            sess.emit_one_frame(&self.firmware).await;
+            sess.emit_one_frame(&self.firmware, &self.decoders).await;
         }
         Ok(config)
     }
@@ -441,6 +463,10 @@ impl SessionManager {
 
     pub fn firmware_store(&self) -> &FirmwareStore {
         &self.firmware
+    }
+
+    pub fn decoder_engine(&self) -> &Arc<DecoderEngine> {
+        &self.decoders
     }
 
     pub fn firmware_inventory(&self) -> FirmwareInventory {

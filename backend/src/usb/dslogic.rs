@@ -251,6 +251,7 @@ pub fn unpack_la_cross_data(
             num_samples: 0,
             trigger_sample: 0,
             lanes: Vec::new(),
+            decoded: Vec::new(),
         };
     }
 
@@ -316,6 +317,7 @@ pub fn unpack_la_cross_data(
         num_samples,
         trigger_sample,
         lanes,
+        decoded: Vec::new(),
     }
 }
 
@@ -394,6 +396,7 @@ mod tests {
             threshold_v: 1.65,
             enabled_channels: 0b11,
             demo_pattern: "mixed_protocols".into(),
+            decoders: Vec::new(),
         };
         let frame = drv.capture_frame("usb-u3pro16", 1, &cfg).expect("capture");
         assert_eq!(frame.num_samples, 1024);

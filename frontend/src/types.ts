@@ -43,6 +43,65 @@ export interface FirmwareInventory {
   entries: FirmwareEntryStatus[];
 }
 
+export interface ActiveDecoder {
+  id: string;
+  decoder_id: string;
+  channels: Record<string, number>;
+  options: Record<string, string | number | boolean>;
+}
+
+export interface DecodedAnnotation {
+  ss: number;
+  es: number;
+  cls: number;
+  text: string;
+  short_text: string;
+}
+
+export interface DecodedRow {
+  id: string;
+  label: string;
+  annotations: DecodedAnnotation[];
+}
+
+export interface DecodedTrack {
+  id: string;
+  decoder_id: string;
+  name: string;
+  rows: DecodedRow[];
+  error?: string;
+}
+
+export interface DecoderChannelMeta {
+  id: string;
+  name: string;
+  desc: string;
+  optional: boolean;
+}
+
+export interface DecoderOptionMeta {
+  id: string;
+  desc: string;
+  default: string | number | boolean | null;
+  values: (string | number | boolean)[] | null;
+}
+
+export interface DecoderCatalogEntry {
+  id: string;
+  name: string;
+  longname: string;
+  desc: string;
+  channels: DecoderChannelMeta[];
+  options: DecoderOptionMeta[];
+}
+
+export interface DecoderStatusResponse {
+  available: boolean;
+  decoders_dir: string | null;
+  count: number;
+  decoders: DecoderCatalogEntry[];
+}
+
 export interface LogicConfig {
   mode: 'buffer' | 'stream';
   sample_rate_hz: number;
@@ -50,6 +109,7 @@ export interface LogicConfig {
   threshold_v: number;
   enabled_channels: number;
   demo_pattern: string;
+  decoders: ActiveDecoder[];
 }
 
 export interface ScopeChannelConfig {
@@ -119,6 +179,7 @@ export interface LogicFrame {
   num_samples: number;
   trigger_sample: number;
   lanes: LogicLaneFrame[];
+  decoded?: DecodedTrack[];
 }
 
 export type WsServerMessage =

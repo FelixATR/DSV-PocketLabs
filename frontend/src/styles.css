@@ -390,6 +390,34 @@ body,
   flex-shrink: 0;
 }
 
+.decoder-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  background: #0c1320;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.decoder-drawer-row,
+.decoder-active-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.decoder-rm {
+  margin-left: 4px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
 .canvas-wrap {
   flex: 1;
   min-height: 70px;
