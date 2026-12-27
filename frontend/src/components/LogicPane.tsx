@@ -10,7 +10,12 @@ import type {
 } from '../types';
 
 const SAMPLE_RATES_HZ = [
+  100_000,
+  200_000,
+  500_000,
   1_000_000,
+  2_000_000,
+  5_000_000,
   10_000_000,
   20_000_000,
   50_000_000,
@@ -537,6 +542,20 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
               {SAMPLE_RATES_HZ.filter((r) => r <= maxAllowedRate).map((r) => (
                 <option key={r} value={r}>
                   {formatRate(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ctrl">
+            <span>Depth</span>
+            <select
+              value={cfg.sample_limit}
+              onChange={(e) => updateCfg({ sample_limit: Number(e.target.value) })}
+            >
+              {[4096, 16384, 32768, 65536].map((n) => (
+                <option key={n} value={n}>
+                  {n / 1024}K
                 </option>
               ))}
             </select>

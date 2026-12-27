@@ -12,10 +12,16 @@ const TIMEBASES_NS: { label: string; ns: number }[] = [
   { label: '5 µs/div', ns: 5_000 },
   { label: '10 µs/div', ns: 10_000 },
   { label: '50 µs/div', ns: 50_000 },
+  { label: '100 µs/div', ns: 100_000 },
   { label: '200 µs/div', ns: 200_000 },
+  { label: '500 µs/div', ns: 500_000 },
+  { label: '1 ms/div', ns: 1_000_000 },
+  { label: '2 ms/div', ns: 2_000_000 },
+  { label: '5 ms/div', ns: 5_000_000 },
+  { label: '10 ms/div', ns: 10_000_000 },
 ];
 
-const VDIVS_MV = [100, 200, 500, 1000, 2000, 5000];
+const VDIVS_MV = [10, 20, 50, 100, 200, 500, 1000, 2000];
 
 function formatMv(mv: number): string {
   if (Math.abs(mv) >= 1000) return `${(mv / 1000).toFixed(2)} V`;
@@ -222,9 +228,11 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
         const relTimeNs =
           (viewStart + hoverNorm * viewSpan - 0.5) * frame.timebase_ns * divsX;
         const label =
-          Math.abs(relTimeNs) >= 1000
-            ? `t = ${(relTimeNs / 1000).toFixed(2)} µs`
-            : `t = ${relTimeNs.toFixed(0)} ns`;
+          Math.abs(relTimeNs) >= 1_000_000
+            ? `t = ${(relTimeNs / 1_000_000).toFixed(2)} ms`
+            : Math.abs(relTimeNs) >= 1000
+              ? `t = ${(relTimeNs / 1000).toFixed(2)} µs`
+              : `t = ${relTimeNs.toFixed(0)} ns`;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
         ctx.fillRect(Math.min(hx + 8, width - 115), 8, 108, 20);
         ctx.fillStyle = '#e2e8f0';
@@ -347,7 +355,28 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
           })}
 
           <label className="ctrl">
-            <span>Trigger</span>
+            <span>Trig</span>
+            <select
+              value={cfg.trigger.mode === 'auto' ? 'auto' : `ch${cfg.trigger.source}`}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'auto') {
+                  updateCfg({ trigger: { ...cfg.trigger, mode: 'auto' } });
+                } else {
+                  updateCfg({
+                    trigger: {
+                      ...cfg.trigger,
+                      mode: 'normal',
+                      source: v === 'ch1' ? 1 : 0,
+                    },
+                  });
+                }
+              }}
+            >
+              <option value="auto">Auto</option>
+              <option value="ch0">CH1</option>
+              <option value="ch1">CH2</option>
+            </select>
             <select
               value={cfg.trigger.slope}
               onChange={(e) =>
@@ -356,8 +385,23 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
                 })
               }
             >
-              <option value="rising">Rising ↗</option>
-              <option value="falling">Falling ↘</option>
+              <option value="rising">↗</option>
+              <option value="falling">↘</option>
+            </select>
+            <select
+              value={cfg.trigger.level_mv}
+              onChange={(e) =>
+                updateCfg({
+                  trigger: { ...cfg.trigger, level_mv: Number(e.target.value) },
+                })
+              }
+              title="Trigger level"
+            >
+              {[-2000, -1000, -500, 0, 500, 1000, 1500, 2000].map((mv) => (
+                <option key={mv} value={mv}>
+                  {mv >= 1000 || mv <= -1000 ? `${(mv / 1000).toFixed(1)}V` : `${mv}mV`}
+                </option>
+              ))}
             </select>
           </label>
 

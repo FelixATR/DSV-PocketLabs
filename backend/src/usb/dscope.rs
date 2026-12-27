@@ -482,15 +482,50 @@ impl<T: UsbTransport> DsScopeU3P100<T> {
     }
 }
 
+const DSCOPE_VALID_RATES: &[u64] = &[
+    10_000,
+    20_000,
+    40_000,
+    50_000,
+    100_000,
+    200_000,
+    400_000,
+    500_000,
+    1_000_000,
+    2_000_000,
+    4_000_000,
+    5_000_000,
+    10_000_000,
+    20_000_000,
+    25_000_000,
+    50_000_000,
+    100_000_000,
+    125_000_000,
+    250_000_000,
+    500_000_000,
+    1_000_000_000,
+];
+
 fn effective_scope_samplerate(cfg: &ScopeConfig, en_ch_num: u64) -> u64 {
     let max_rate = MAX_DSO_SAMPLERATE_HZ / en_ch_num.max(1);
-    cfg.sample_rate_hz.clamp(100_000, max_rate)
+    let total_s = (cfg.timebase_ns.max(100) as f64) * 10.0 * 1e-9;
+    // Pick the highest valid hardware sample rate that fits the full 10-div timebase within ~32k samples
+    let mut chosen = DSCOPE_VALID_RATES[0];
+    for &rate in DSCOPE_VALID_RATES {
+        if rate > max_rate {
+            break;
+        }
+        if total_s * (rate as f64) <= 32_768.0 {
+            chosen = rate;
+        }
+    }
+    chosen
 }
 
 fn desired_scope_samples(cfg: &ScopeConfig, sample_rate_hz: u64) -> u64 {
     let total_ns = cfg.timebase_ns.saturating_mul(10);
     let wanted = ((total_ns as f64) * 1e-9 * (sample_rate_hz as f64)).ceil() as u64;
-    wanted.clamp(2048, 65_536)
+    wanted.clamp(2048, 32_768)
 }
 
 /// Unpacks raw interleaved 8-bit DSCope U3P100 samples + optional `0xA500` trailer
@@ -531,7 +566,11 @@ pub fn unpack_dso_frame(
     } else {
         &[]
     };
-    let total_samples = sample_bytes.len() / ch_cnt;
+    let total_raw_samples = sample_bytes.len() / ch_cnt;
+    let window_samples = (((cfg.timebase_ns.max(100) as f64) * 10.0 * 1e-9 * (sample_rate_hz as f64))
+        .round() as usize)
+        .max(1);
+    let total_samples = total_raw_samples.min(window_samples);
     let buckets: usize = 600;
 
     let mut traces = Vec::with_capacity(ch_cnt);
@@ -550,10 +589,39 @@ pub fn unpack_dso_frame(
         let mut gmin = f32::INFINITY;
         let mut gmax = f32::NEG_INFINITY;
         let mut sum_sq = 0.0f64;
+
+        // First pass: min/max/rms and midpoint for accurate frequency estimation even with DC offset
+        let mut samples_mv = Vec::with_capacity(total_samples);
+        for s in 0..total_samples {
+            let code = sample_bytes[s * ch_cnt + pos] as f64;
+            let mv = ((hw_zero - code) * mv_per_code) as f32;
+            gmin = gmin.min(mv);
+            gmax = gmax.max(mv);
+            sum_sq += (mv as f64) * (mv as f64);
+            samples_mv.push(mv);
+        }
+
+        let midpoint = if gmin.is_finite() && gmax.is_finite() {
+            (gmin + gmax) * 0.5
+        } else {
+            0.0
+        };
+        let hyst = ((gmax - gmin) * 0.1).max(20.0);
         let mut crossings: usize = 0;
-        let mut prev_above = false;
+        let mut state_high = false;
 
         if total_samples > 0 {
+            for (s, &mv) in samples_mv.iter().enumerate() {
+                if !state_high && mv > midpoint + hyst {
+                    if s > 0 {
+                        crossings += 1;
+                    }
+                    state_high = true;
+                } else if state_high && mv < midpoint - hyst {
+                    state_high = false;
+                }
+            }
+
             for b in 0..buckets {
                 let s0 = (b * total_samples) / buckets;
                 let s1 = (((b + 1) * total_samples) / buckets)
@@ -561,20 +629,9 @@ pub fn unpack_dso_frame(
                     .min(total_samples);
                 let mut bmin = f32::INFINITY;
                 let mut bmax = f32::NEG_INFINITY;
-                for s in s0..s1 {
-                    let code = sample_bytes[s * ch_cnt + pos] as f64;
-                    let mv = ((hw_zero - code) * mv_per_code) as f32;
+                for &mv in &samples_mv[s0..s1] {
                     bmin = bmin.min(mv);
                     bmax = bmax.max(mv);
-                    gmin = gmin.min(mv);
-                    gmax = gmax.max(mv);
-                    sum_sq += (mv as f64) * (mv as f64);
-
-                    let above = mv > 0.0;
-                    if s > 0 && above && !prev_above {
-                        crossings += 1;
-                    }
-                    prev_above = above;
                 }
                 min_mv.push(bmin);
                 max_mv.push(bmax);
