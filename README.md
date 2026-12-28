@@ -72,33 +72,22 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 
 ---
 
-## Setup Prerequisites (Ubuntu 26.04 LTS)
+## Quick Start & Installation
 
-1. **Toolchains (Rust + Node.js):**
-   ```bash
-   sudo apt update && sudo apt install -y build-essential rustc cargo nodejs npm
-   ```
-2. **FPGA Bitstreams (not committed to git):**
-   ```bash
-   ./scripts/fetch-firmware.sh
-   ```
-   Downloads/copies `DSLogicU3Pro16.bin` and `DSCopeU3P100.bin` into `~/.local/share/dsv-pocketlabs/firmware/` and verifies their SHA-256 checksums.
-3. **Upstream Protocol Decoders (rolling updates from `sigrokproject/libsigrokdecode`):**
-   ```bash
-   ./scripts/fetch-decoders.sh            # install from local clone or upstream
-   ./scripts/fetch-decoders.sh --update   # pull latest upstream sigrok decoders anytime
-   ```
-   Installs upstream Python decoders into `~/.local/share/dsv-pocketlabs/decoders/`. They run directly on system Python 3 via `backend/decoders/srd_runner.py` (pure-Python `sigrokdecode` API v3 bridge—no C `libsigrokdecode`/GLib compilation needed).
-4. **Linux USB permissions (`udev`):**
-   ```bash
-   sudo cp udev/60-dsv-pocketlabs.rules /etc/udev/rules.d/
-   sudo udevadm control --reload-rules && sudo udevadm trigger
-   ```
-5. **Run the app:**
-   ```bash
-   ./scripts/run.sh
-   ```
-   Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another device on your LAN).
+For full installation instructions across **Ubuntu/Debian (`apt`)**, **Arch (`pacman`)**, **Fedora (`dnf`)**, **openSUSE (`zypper`)**, **Alpine (`apk`)**, **Nix**, and generic **`rustup` + `nvm`** setups, see **[INSTALL.md](INSTALL.md)**.
+
+Quick start on Ubuntu 26.04 LTS:
+
+```bash
+sudo apt update && sudo apt install -y build-essential rustc cargo nodejs npm python3 git curl
+./scripts/fetch-firmware.sh
+./scripts/fetch-decoders.sh
+sudo cp udev/60-dsv-pocketlabs.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+./scripts/run.sh
+```
+
+Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another device on your LAN). To pull rolling upstream sigrok decoder updates anytime, run `./scripts/fetch-decoders.sh --update`.
 
 ---
 
