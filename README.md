@@ -2,7 +2,7 @@
 
 A clean-sheet, modern Linux-friendly rewrite of the DreamSourceLab instrument software stack—built with a **Rust backend** and a responsive **browser Web UI**—specifically targeting DreamSourceLab's USB-C / USB 3.0 pocket lab pair: the **DSLogic U3Pro16** and **DSCope U3P100**.
 
-> **Status:** Milestones 1–3 Complete & Hardware Bench-Verified — Both physical instruments (**DSCope U3P100** on USB 3.0 and **DSLogic U3Pro16** on USB 2.0/3.0) are verified capturing live waveforms simultaneously through our pure-Rust `nusb` drivers, responsive mobile/desktop Web UI, and upstream `sigrokproject/libsigrokdecode` protocol decoders (68 logic decoders).
+> **Status:** Milestones 1–4 Complete & Hardware Bench-Verified — Both physical instruments (**DSCope U3P100** on USB 3.0 and **DSLogic U3Pro16** on USB 2.0/3.0) are verified capturing live waveforms simultaneously through our pure-Rust `nusb` drivers, responsive Web UI with benchtop rotary Control Pads, live Log/Lin FFT spectrum analyzer, `.vcd`/`.csv`/`.sr` capture exports, and 68 upstream `sigrokproject/libsigrokdecode` protocol decoders.
 
 ## Why This Project Exists
 
@@ -110,7 +110,7 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 - [x] Milestone 1: Scaffold Rust multi-device backend (with `UsbTransport` abstraction, live USB 3.0/2.0 scanner, and built-in Demo U3Pro16 & U3P100) + responsive Web UI (Tabs, Split L/R, Split T/B, Fullscreen & Focus mode)
 - [x] Milestone 2: Implement & bench-verify full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(both physical devices verified simultaneously on Ubuntu 26.04 LTS)*
 - [x] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live protocol annotation rendering in the Web UI
-- [ ] Milestone 4: Capture export/save (`.vcd` / `.csv` / `.sr`), FFT spectrum view for DSCope U3P100, and expanded automated backend/frontend test coverage
+- [x] Milestone 4: Capture export/save (`.vcd`, `.csv`, and PulseView-compatible `.sr` archives), live Log/Lin FFT spectrum view for DSCope U3P100, and expanded automated backend test suite (23 unit & HTTP integration tests)
 - [ ] Future Goal (Android): Build a parallel Android app allowing direct USB-C OTG connection of the **DSLogic U3Pro16** or **DSCope U3P100** to a phone or tablet, reusing the Rust hardware core (via Android `UsbManager` file descriptors) and the responsive Web UI
 
 ---

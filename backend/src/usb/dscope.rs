@@ -1,5 +1,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::dsp::compute_scope_fft;
 use crate::firmware::FirmwareStore;
 use crate::model::{
     DeviceKind, ScopeConfig, ScopeFrame, ScopeMeasurements, ScopeTraceFrame, UsbSpeed,
@@ -655,6 +656,8 @@ pub fn unpack_dso_frame(
             0.0
         };
 
+        let fft = compute_scope_fft(&samples_mv, sample_rate_hz, duration_s);
+
         traces.push(ScopeTraceFrame {
             channel: ch,
             min_mv,
@@ -666,6 +669,7 @@ pub fn unpack_dso_frame(
                 vmax_mv: if gmax.is_finite() { gmax } else { 0.0 },
                 freq_hz,
             },
+            fft,
         });
     }
 
@@ -762,5 +766,53 @@ mod tests {
         let frame = drv.capture_frame("usb-u3p100", 1, &cfg).expect("capture");
         assert_eq!(frame.traces.len(), 2);
         assert!(frame.traces[0].measurements.vpp_mv > 1400.0);
+        assert!(frame.traces[0].fft.is_some());
+    }
+
+    #[test]
+    fn dscope_parses_non_blank_flash_nvm_calibration() {
+        let mut zero_raw = vec![0u8; CMD_ZERO_INFO_LEN];
+        let mut vga_raw = vec![0u8; CMD_VGA_INFO_LEN];
+        let ch0_addr = ZERO_BASE_ADDR;
+        zero_raw[0] = ch0_addr;
+        // preoff[0] = 0x0123
+        zero_raw[1..3].copy_from_slice(&0x0123u16.to_le_bytes());
+        // vpos_trans at p[18..20] -> zero_raw[19..21]
+        zero_raw[19..21].copy_from_slice(&3510u16.to_le_bytes());
+        // comb_comp at p[20] -> zero_raw[21] (-12 signed)
+        zero_raw[21] = (-12i8) as u8;
+        // digi_fgain at p[21..23] -> zero_raw[22..24]
+        zero_raw[22..24].copy_from_slice(&0x0042u16.to_le_bytes());
+
+        vga_raw[0] = ch0_addr.wrapping_add(CMD_ZERO_INFO_LEN as u8);
+        // vga[6] (1000 mV/div) raw_gain = 0x06A5 -> shifted << 8 = 0x6A500
+        vga_raw[1 + 12..1 + 14].copy_from_slice(&0x06A5u16.to_le_bytes());
+
+        let mut cal = ChannelCalibration::default();
+        assert!(cal.parse_flash_pages(0, &zero_raw, &vga_raw));
+        assert!(cal.loaded_from_flash);
+        assert_eq!(cal.vga[0].preoff, 0x0123);
+        assert_eq!(cal.vpos_trans, 3510);
+        assert_eq!(cal.comb_comp, -12);
+        assert_eq!(cal.digi_fgain, 0x0042);
+        assert_eq!(cal.find_vga(1000).vgain, 0x6A500);
+    }
+
+    #[test]
+    fn dscope_auto_scales_samplerate_and_supports_single_channel_1gs() {
+        let mut cfg = ScopeConfig::default();
+
+        // Slow timebase (500 us/div = 5 ms window): scales down to 5 MSa/s (25k samples)
+        cfg.timebase_ns = 500_000;
+        assert_eq!(effective_scope_samplerate(&cfg, 2), 5_000_000);
+
+        // Very slow timebase (10 ms/div = 100 ms window): scales down to 200 kSa/s
+        cfg.timebase_ns = 10_000_000;
+        assert_eq!(effective_scope_samplerate(&cfg, 2), 200_000);
+
+        // Fast timebase (200 ns/div = 2 us window): 500 MSa/s dual-ch, 1 GSa/s single-ch!
+        cfg.timebase_ns = 200;
+        assert_eq!(effective_scope_samplerate(&cfg, 2), 500_000_000);
+        assert_eq!(effective_scope_samplerate(&cfg, 1), 1_000_000_000);
     }
 }

@@ -441,4 +441,54 @@ mod tests {
         assert_eq!(frame.lanes.len(), 2);
         assert_eq!(frame.trigger_sample, 64);
     }
+
+    #[test]
+    fn dslogic_usb2_highspeed_clamps_stream_rates_and_mirrors_1ghz_trigger() {
+        let mock = MockTransport::new(UsbSpeed::HighSpeed);
+        mock.push_ctl_in(vec![2, 0]);
+        mock.push_ctl_in(vec![BM_FPGA_DONE]);
+        mock.push_ctl_in(vec![0, 0, 0, 0, DSL_HDL_VERSION]);
+        let proto = DslProtocol::with_rd_delay(mock, Duration::ZERO);
+        let drv = DsLogicU3Pro16::open_with_protocol(proto, &[0xAA; 64]).expect("open");
+
+        // USB 2.0 Stream 16-ch clamps to 20 MHz
+        let mut cfg = LogicConfig {
+            mode: LogicCaptureMode::Stream,
+            sample_rate_hz: 125_000_000,
+            enabled_channels: 0xFFFF,
+            ..LogicConfig::default()
+        };
+        let (_, rate16, _, _) = drv.build_setting(&cfg);
+        assert_eq!(rate16, 20_000_000);
+
+        // USB 2.0 Stream 4-ch clamps to 50 MHz
+        cfg.enabled_channels = 0x000F;
+        let (_, rate4, _, _) = drv.build_setting(&cfg);
+        assert_eq!(rate4, 50_000_000);
+
+        // USB 2.0 Stream 3-ch clamps to 100 MHz
+        cfg.enabled_channels = 0x0007;
+        let (_, rate3, _, _) = drv.build_setting(&cfg);
+        assert_eq!(rate3, 100_000_000);
+
+        // Buffer mode 8-ch still reaches 1 GHz on USB 2.0 AND mirrors trigger bits across bytes
+        cfg.mode = LogicCaptureMode::Buffer;
+        cfg.sample_rate_hz = 1_000_000_000;
+        cfg.enabled_channels = 0x00FF;
+        cfg.trigger_channel = Some(2);
+        cfg.trigger_edge = "falling".into();
+        let (setting, rate_buf, _, _) = drv.build_setting(&cfg);
+        assert_eq!(rate_buf, 1_000_000_000);
+        assert_ne!(setting.mode & (1 << QUAR_MODE_BIT), 0);
+        assert_eq!(setting.trig_edge0[0], (1u16 << 2) | (1u16 << 10));
+        assert_eq!(setting.trig_value0[0], 0);
+        assert_eq!(setting.trig_mask0[0], !((1u16 << 2) | (1u16 << 10)));
+
+        // Either-edge trigger sets mask0 = 0xFFFF and edge0 = bit
+        cfg.sample_rate_hz = 100_000_000;
+        cfg.trigger_edge = "either".into();
+        let (either_set, _, _, _) = drv.build_setting(&cfg);
+        assert_eq!(either_set.trig_mask0[0], 0xFFFF);
+        assert_eq!(either_set.trig_edge0[0], 1u16 << 2);
+    }
 }

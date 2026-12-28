@@ -1,6 +1,7 @@
 use std::f32::consts::TAU;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::dsp::compute_scope_fft;
 use crate::model::{
     LogicConfig, LogicFrame, LogicLaneFrame, ScopeConfig, ScopeFrame, ScopeMeasurements,
     ScopeTraceFrame,
@@ -64,6 +65,7 @@ pub fn generate_demo_scope_frame(
 
         let mut min_mv = Vec::with_capacity(buckets);
         let mut max_mv = Vec::with_capacity(buckets);
+        let mut raw_samples_mv = Vec::with_capacity(total_points);
 
         let mut global_min = f32::INFINITY;
         let mut global_max = f32::NEG_INFINITY;
@@ -149,6 +151,7 @@ pub fn generate_demo_scope_frame(
                 };
 
                 let val = raw_mv + dc_bias_mv + noise_mv;
+                raw_samples_mv.push(val);
                 bmin = bmin.min(val);
                 bmax = bmax.max(val);
                 global_min = global_min.min(val);
@@ -166,6 +169,12 @@ pub fn generate_demo_scope_frame(
         let vrms_mv = (sum_sq / n).sqrt() as f32;
         let vpp_mv = (global_max - global_min).max(0.0);
 
+        let fft = compute_scope_fft(
+            &raw_samples_mv,
+            cfg.sample_rate_hz,
+            total_time_s as f64,
+        );
+
         traces.push(ScopeTraceFrame {
             channel: ch as u8,
             min_mv,
@@ -177,6 +186,7 @@ pub fn generate_demo_scope_frame(
                 vmax_mv: global_max,
                 freq_hz: base_freq_hz,
             },
+            fft,
         });
     }
 

@@ -151,3 +151,39 @@ fn verify_file(
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_bitstream_reports_not_verified() {
+        let store = FirmwareStore {
+            search_dirs: vec![PathBuf::from("/tmp/dsv-pocketlabs-nonexistent-dir-99999")],
+        };
+        let status = store.check_kind(DeviceKind::LogicU3Pro16);
+        assert!(!status.verified);
+        assert!(status.path.is_none());
+        assert!(status.error.unwrap().contains("not found"));
+        assert!(store.load_verified_bitstream(DeviceKind::LogicU3Pro16).is_err());
+    }
+
+    #[test]
+    fn corrupted_bitstream_fails_sha256_verification() {
+        let dir = std::env::temp_dir().join("dsv-pocketlabs-fw-test");
+        let _ = fs::create_dir_all(&dir);
+        let bad_file = dir.join("DSLogicU3Pro16.bin");
+        fs::write(&bad_file, b"corrupted-fpga-bitstream").expect("write bad fw");
+
+        let store = FirmwareStore {
+            search_dirs: vec![dir.clone()],
+        };
+        let status = store.check_kind(DeviceKind::LogicU3Pro16);
+        assert!(!status.verified);
+        assert!(status.error.unwrap().contains("SHA-256 mismatch"));
+        assert!(store.load_verified_bitstream(DeviceKind::LogicU3Pro16).is_err());
+
+        let _ = fs::remove_file(&bad_file);
+        let _ = fs::remove_dir(&dir);
+    }
+}

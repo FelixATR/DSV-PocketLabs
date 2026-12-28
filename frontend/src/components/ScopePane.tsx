@@ -62,6 +62,8 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
   );
   const [activeCh, setActiveCh] = useState<0 | 1>(0);
   const [traceWidth, setTraceWidth] = useState(1.8);
+  const [showFft, setShowFft] = useState(false);
+  const [fftLog, setFftLog] = useState(true);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
 
   useEffect(() => {
@@ -121,18 +123,20 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
 
     const divsX = 10;
     const divsY = 8;
+    const fftHeight = showFft ? Math.max(84, Math.floor(height * 0.38)) : 0;
+    const scopeHeight = Math.max(80, height - fftHeight);
 
-    // Graticule grid
+    // Graticule grid (time-domain section)
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 1; i < divsX; i++) {
       const x = Math.round((width * i) / divsX) + 0.5;
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+      ctx.lineTo(x, scopeHeight);
     }
     for (let j = 1; j < divsY; j++) {
-      const y = Math.round((height * j) / divsY) + 0.5;
+      const y = Math.round((scopeHeight * j) / divsY) + 0.5;
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
     }
@@ -142,14 +146,14 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
     ctx.beginPath();
     ctx.moveTo(Math.round(width / 2) + 0.5, 0);
-    ctx.lineTo(Math.round(width / 2) + 0.5, height);
-    ctx.moveTo(0, Math.round(height / 2) + 0.5);
-    ctx.lineTo(width, Math.round(height / 2) + 0.5);
+    ctx.lineTo(Math.round(width / 2) + 0.5, scopeHeight);
+    ctx.moveTo(0, Math.round(scopeHeight / 2) + 0.5);
+    ctx.lineTo(width, Math.round(scopeHeight / 2) + 0.5);
     ctx.stroke();
 
     const frame = stream.scopeFrame;
     if (frame && cfg) {
-      const pxPerDivY = height / divsY;
+      const pxPerDivY = scopeHeight / divsY;
       const viewSpan = 1 / zoom;
       const viewStart = Math.max(
         -viewSpan * 0.45,
@@ -157,22 +161,27 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
       );
       const viewEnd = viewStart + viewSpan;
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, scopeHeight);
+      ctx.clip();
+
       // Subtle shading if panned beyond captured data bounds
       const dataLeftX = Math.max(0, ((0 - viewStart) / viewSpan) * width);
       const dataRightX = Math.min(width, ((1 - viewStart) / viewSpan) * width);
       if (dataLeftX > 0) {
         ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
-        ctx.fillRect(0, 0, dataLeftX, height);
+        ctx.fillRect(0, 0, dataLeftX, scopeHeight);
       }
       if (dataRightX < width) {
         ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
-        ctx.fillRect(dataRightX, 0, width - dataRightX, height);
+        ctx.fillRect(dataRightX, 0, width - dataRightX, scopeHeight);
       }
 
       // Trigger level dashed line
       const trigCh = cfg.channels[cfg.trigger.source] ?? cfg.channels[0];
       const trigY =
-        height / 2 -
+        scopeHeight / 2 -
         (trigCh.offset_div + cfg.trigger.level_mv / trigCh.vdiv_mv) * pxPerDivY;
       ctx.save();
       ctx.strokeStyle = 'rgba(244, 63, 94, 0.65)';
@@ -196,7 +205,7 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
         if (endIdx <= startIdx) continue;
 
         const mvToY = (mv: number) =>
-          height / 2 - (chCfg.offset_div + mv / chCfg.vdiv_mv) * pxPerDivY;
+          scopeHeight / 2 - (chCfg.offset_div + mv / chCfg.vdiv_mv) * pxPerDivY;
 
         // Envelope fill for crisp phosphor look
         ctx.fillStyle = `${color}28`;
@@ -233,20 +242,24 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
         ctx.stroke();
 
         // Ground reference marker on left edge
-        const gndY = height / 2 - chCfg.offset_div * pxPerDivY;
+        const gndY = scopeHeight / 2 - chCfg.offset_div * pxPerDivY;
         ctx.fillStyle = color;
         ctx.font = '600 10px monospace';
-        ctx.fillText(`CH${trace.channel + 1}`, 6, Math.max(12, Math.min(height - 4, gndY - 3)));
+        ctx.fillText(
+          `CH${trace.channel + 1}`,
+          6,
+          Math.max(12, Math.min(scopeHeight - 4, gndY - 3)),
+        );
       }
 
-      // Hover crosshair
+      // Hover crosshair (time domain)
       if (hoverNorm !== null) {
         const hx = hoverNorm * width;
         ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(hx, 0);
-        ctx.lineTo(hx, height);
+        ctx.lineTo(hx, scopeHeight);
         ctx.stroke();
 
         const relTimeNs =
@@ -263,10 +276,168 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
         ctx.font = '11px monospace';
         ctx.fillText(label, Math.min(hx + 14, width - 109), 22);
       }
+      ctx.restore();
+
+      // Optional live FFT Spectrum Analyzer panel beneath the time-domain scope
+      if (showFft && fftHeight > 0) {
+        const y0 = scopeHeight;
+        const padTop = 16;
+        const padBot = 16;
+        const plotTop = y0 + padTop;
+        const plotH = Math.max(30, fftHeight - padTop - padBot);
+        const minDb = -80;
+        const maxDb = 20;
+        const dbToY = (db: number) => {
+          const t = (Math.max(minDb, Math.min(maxDb, db)) - minDb) / (maxDb - minDb);
+          return plotTop + (1 - t) * plotH;
+        };
+
+        ctx.save();
+        ctx.fillStyle = '#070b12';
+        ctx.fillRect(0, y0, width, fftHeight);
+
+        // Divider border
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y0 + 0.5);
+        ctx.lineTo(width, y0 + 0.5);
+        ctx.stroke();
+
+        // Horizontal dBV grid lines (-80, -60, -40, -20, 0, +20 dBV)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '9px monospace';
+        for (const db of [-60, -40, -20, 0]) {
+          const gy = Math.round(dbToY(db)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(width, gy);
+          ctx.stroke();
+          ctx.fillText(`${db} dBV`, 4, gy - 2);
+        }
+
+        const refFft = frame.traces.find(
+          (t) => cfg.channels[t.channel]?.enabled && t.fft && t.fft.bins_dbv.length > 2,
+        )?.fft;
+
+        if (refFft) {
+          const minHz = Math.max(1, refFft.bin_hz);
+          const maxHz = Math.max(minHz * 2, refFft.nyquist_hz);
+          const logMin = Math.log10(minHz);
+          const logMax = Math.log10(maxHz);
+
+          const freqToX = (hz: number) => {
+            if (fftLog) {
+              const clamped = Math.max(minHz, Math.min(maxHz, hz));
+              return ((Math.log10(clamped) - logMin) / (logMax - logMin)) * width;
+            }
+            return (Math.max(0, Math.min(maxHz, hz)) / maxHz) * width;
+          };
+          const xToFreq = (x: number) => {
+            const u = Math.max(0, Math.min(1, x / width));
+            if (fftLog) {
+              return Math.pow(10, logMin + u * (logMax - logMin));
+            }
+            return u * maxHz;
+          };
+
+          // Frequency axis grid & ticks
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '9px monospace';
+          for (let i = 1; i < 6; i++) {
+            const tx = (width * i) / 6;
+            const hz = xToFreq(tx);
+            ctx.beginPath();
+            ctx.moveTo(Math.round(tx) + 0.5, plotTop);
+            ctx.lineTo(Math.round(tx) + 0.5, plotTop + plotH);
+            ctx.stroke();
+            ctx.fillText(formatFreq(hz), tx - 18, y0 + fftHeight - 4);
+          }
+
+          // Render FFT curves per enabled channel
+          let peakSummary = '';
+          for (const trace of frame.traces) {
+            const chCfg = cfg.channels[trace.channel];
+            if (!chCfg || !chCfg.enabled || !trace.fft) continue;
+            const fft = trace.fft;
+            const color = CH_COLORS[trace.channel] ?? '#38bdf8';
+
+            ctx.beginPath();
+            for (let k = 1; k < fft.bins_dbv.length; k++) {
+              const x = freqToX(k * fft.bin_hz);
+              const y = dbToY(fft.bins_dbv[k]);
+              if (k === 1) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = color;
+            ctx.lineWidth = Math.max(1.1, traceWidth * 0.8);
+            ctx.stroke();
+
+            // Subtle fill under spectrum
+            ctx.lineTo(width, plotTop + plotH);
+            ctx.lineTo(freqToX(fft.bin_hz), plotTop + plotH);
+            ctx.closePath();
+            ctx.fillStyle = `${color}1c`;
+            ctx.fill();
+
+            // Peak diamond marker
+            if (fft.peak_freq_hz > 0 && fft.peak_dbv > -85) {
+              const px = freqToX(fft.peak_freq_hz);
+              const py = dbToY(fft.peak_dbv);
+              ctx.fillStyle = color;
+              ctx.beginPath();
+              ctx.moveTo(px, py - 4);
+              ctx.lineTo(px + 4, py);
+              ctx.lineTo(px, py + 4);
+              ctx.lineTo(px - 4, py);
+              ctx.closePath();
+              ctx.fill();
+              peakSummary += `${peakSummary ? '  ·  ' : ''}CH${trace.channel + 1} Peak ${formatFreq(fft.peak_freq_hz)} (${fft.peak_dbv.toFixed(1)} dBV)`;
+            }
+          }
+
+          // Header strip inside FFT view
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = '600 10px monospace';
+          ctx.fillText(
+            `FFT (${fftLog ? 'LOG' : 'LIN'} · 0–${formatFreq(maxHz)})  ${peakSummary}`,
+            6,
+            y0 + 11,
+          );
+
+          // Hover frequency readout
+          if (hoverNorm !== null) {
+            const hx = hoverNorm * width;
+            const hz = xToFreq(hx);
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(hx, plotTop);
+            ctx.lineTo(hx, plotTop + plotH);
+            ctx.stroke();
+
+            const binIdx = Math.max(
+              1,
+              Math.min(refFft.bins_dbv.length - 1, Math.round(hz / refFft.bin_hz)),
+            );
+            const db = refFft.bins_dbv[binIdx];
+            const fLabel = `f = ${formatFreq(hz)} (${db.toFixed(1)} dBV)`;
+            const bx = Math.min(hx + 8, width - 165);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.fillRect(bx, plotTop + 2, 158, 18);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '10.5px monospace';
+            ctx.fillText(fLabel, bx + 5, plotTop + 14);
+          }
+        }
+        ctx.restore();
+      }
     }
 
     ctx.restore();
-  }, [stream.scopeFrame, cfg, zoom, pan, traceWidth, hoverNorm, viewportTick]);
+  }, [stream.scopeFrame, cfg, zoom, pan, traceWidth, showFft, fftLog, hoverNorm, viewportTick]);
 
   const showControls = !compactControls && controlsOpen;
 
@@ -362,6 +533,30 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
           )}
         </div>
         <div className="pane-actions">
+          <button
+            className={`btn-xs ${showFft ? 'chip-on' : ''}`}
+            onClick={() => setShowFft((v) => !v)}
+            title="Toggle live FFT spectrum analyzer"
+          >
+            FFT
+          </button>
+          {showFft && (
+            <button
+              className="btn-xs"
+              onClick={() => setFftLog((l) => !l)}
+              title="Switch FFT frequency axis between Log and Linear"
+            >
+              {fftLog ? 'Log' : 'Lin'}
+            </button>
+          )}
+          <a
+            className="btn-xs btn-link"
+            href={`/api/devices/${encodeURIComponent(device.id)}/export?format=csv`}
+            download
+            title="Download latest capture as CSV"
+          >
+            ↓ CSV
+          </a>
           <button
             className={`btn-xs ${padOpen ? 'chip-on' : ''}`}
             onClick={() => setPadOpen((o) => !o)}

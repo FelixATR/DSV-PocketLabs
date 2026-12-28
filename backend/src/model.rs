@@ -275,11 +275,22 @@ pub struct ScopeMeasurements {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScopeFftSpectrum {
+    pub bin_hz: f32,
+    pub nyquist_hz: f32,
+    pub peak_freq_hz: f32,
+    pub peak_dbv: f32,
+    pub bins_dbv: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopeTraceFrame {
     pub channel: u8,
     pub min_mv: Vec<f32>,
     pub max_mv: Vec<f32>,
     pub measurements: ScopeMeasurements,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fft: Option<ScopeFftSpectrum>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

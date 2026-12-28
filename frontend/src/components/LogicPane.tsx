@@ -601,6 +601,30 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
           )}
         </div>
         <div className="pane-actions">
+          <a
+            className="btn-xs btn-link"
+            href={`/api/devices/${encodeURIComponent(device.id)}/export?format=vcd`}
+            download
+            title="Export capture as IEEE VCD (GTKWave / Surfer)"
+          >
+            ↓ VCD
+          </a>
+          <a
+            className="btn-xs btn-link"
+            href={`/api/devices/${encodeURIComponent(device.id)}/export?format=sr`}
+            download
+            title="Export capture as sigrok .sr archive (PulseView)"
+          >
+            ↓ .sr
+          </a>
+          <a
+            className="btn-xs btn-link"
+            href={`/api/devices/${encodeURIComponent(device.id)}/export?format=csv`}
+            download
+            title="Export capture transitions & decoded annotations as CSV"
+          >
+            ↓ CSV
+          </a>
           <button
             className={`btn-xs ${padOpen ? 'chip-on' : ''}`}
             onClick={() => setPadOpen((o) => !o)}

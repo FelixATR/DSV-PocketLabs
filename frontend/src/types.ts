@@ -148,11 +148,20 @@ export interface ScopeMeasurements {
   freq_hz: number;
 }
 
+export interface ScopeFftSpectrum {
+  bin_hz: number;
+  nyquist_hz: number;
+  peak_freq_hz: number;
+  peak_dbv: number;
+  bins_dbv: number[];
+}
+
 export interface ScopeTraceFrame {
   channel: number;
   min_mv: number[];
   max_mv: number[];
   measurements: ScopeMeasurements;
+  fft?: ScopeFftSpectrum;
 }
 
 export interface ScopeFrame {

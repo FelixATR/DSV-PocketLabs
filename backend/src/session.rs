@@ -11,7 +11,7 @@ use crate::demo::{generate_demo_logic_frame, generate_demo_scope_frame};
 use crate::firmware::{FirmwareInventory, FirmwareStore};
 use crate::model::{
     supported_modes_for, ControlAction, DeviceConfig, DeviceInfo, DeviceKind, LogicConfig,
-    ScopeConfig, UsbSpeed, WsServerMessage, DSL_VENDOR_ID,
+    LogicFrame, ScopeConfig, ScopeFrame, UsbSpeed, WsServerMessage, DSL_VENDOR_ID,
 };
 use crate::usb::dslogic::DsLogicU3Pro16;
 use crate::usb::dscope::DsScopeU3P100;
@@ -36,6 +36,8 @@ pub struct DeviceSession {
     pub single_shot: AtomicBool,
     pub seq: AtomicU64,
     pub config: RwLock<DeviceConfig>,
+    pub last_scope_frame: RwLock<Option<ScopeFrame>>,
+    pub last_logic_frame: RwLock<Option<LogicFrame>>,
     pub tx: broadcast::Sender<WsServerMessage>,
     hw_driver: Arc<Mutex<Option<PhysicalDriver>>>,
 }
@@ -71,6 +73,8 @@ impl DeviceSession {
             single_shot: AtomicBool::new(false),
             seq: AtomicU64::new(0),
             config: RwLock::new(default_cfg),
+            last_scope_frame: RwLock::new(None),
+            last_logic_frame: RwLock::new(None),
             tx,
             hw_driver: Arc::new(Mutex::new(None)),
         })
@@ -129,7 +133,9 @@ impl DeviceSession {
         if self.is_demo {
             let msg = match cfg {
                 DeviceConfig::Scope(sc) => {
-                    WsServerMessage::ScopeFrame(generate_demo_scope_frame(&self.id, seq, &sc))
+                    let frame = generate_demo_scope_frame(&self.id, seq, &sc);
+                    *self.last_scope_frame.write().await = Some(frame.clone());
+                    WsServerMessage::ScopeFrame(frame)
                 }
                 DeviceConfig::Logic(lc) => {
                     let mut frame = generate_demo_logic_frame(&self.id, seq, &lc);
@@ -145,6 +151,7 @@ impl DeviceSession {
                             frame.decoded = decoded;
                         }
                     }
+                    *self.last_logic_frame.write().await = Some(frame.clone());
                     WsServerMessage::LogicFrame(frame)
                 }
             };
@@ -237,6 +244,15 @@ impl DeviceSession {
 
         match result {
             Ok(Ok(msg)) => {
+                match &msg {
+                    WsServerMessage::ScopeFrame(f) => {
+                        *self.last_scope_frame.write().await = Some(f.clone());
+                    }
+                    WsServerMessage::LogicFrame(f) => {
+                        *self.last_logic_frame.write().await = Some(f.clone());
+                    }
+                    _ => {}
+                }
                 let _ = self.tx.send(msg);
             }
             Ok(Err(err)) => {

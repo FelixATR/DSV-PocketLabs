@@ -1,5 +1,7 @@
 mod decoders;
 mod demo;
+mod dsp;
+mod export;
 mod firmware;
 mod model;
 mod server;
