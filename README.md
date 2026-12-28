@@ -23,7 +23,7 @@ DreamSourceLab's official **DSView** software (`DreamSourceLab/DSView`, last upd
 
 ---
 
-## Planned Supported Devices (v1)
+## Supported Devices (v1)
 
 Both target devices support **USB 3.0 (SuperSpeed)** and automatic **USB 2.0 (HighSpeed) fallback** using the same FPGA bitstreams (`DSLogicU3Pro16.bin` and `DSCopeU3P100.bin`).
 
@@ -67,18 +67,19 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 
 ---
 
-## Architecture (Planned)
+## Architecture
 
-- **`backend/` (Rust):**
-  - **Multi-device session manager:** Runs independent async sessions per connected device (`DSLogic U3Pro16`, `DSCope U3P100`, and built-in demo/mock devices) so both instruments can run simultaneously without blocking each other.
-  - **USB & FPGA driver (`nusb`):** Native Rust async USB 3.0/2.0 transfers, device discovery, FPGA `.bin` bitstream upload (loaded from a local firmware cache rather than committed to git), and hardware register/trigger control.
-  - **Capture & DSP engine:** Keeps full raw captures in Rust memory, performs hardware calibration/zeroing, FFT/measurements, and min/max viewport decimation.
-  - **Protocol decoder bridge:** Feeds captures into upstream `sigrokproject/libsigrokdecode` Python decoders (SPI, I2C, UART, CAN, etc.).
-  - **Local server:** Serves the built Web UI over HTTP and streams decimated waveform frames + decoded annotations over binary WebSockets.
-- **`frontend/` (TypeScript + React + Canvas/WebGL2):**
-  - Responsive, multi-screen workspace supporting **simultaneous dual-device views** with instant switching between **Tabs**, **Split Left / Right**, and **Split Top / Bottom** layouts (plus multi-window support across monitors).
-  - Benchtop-style collapsible **Control Pad** per pane with tactile rotary encoders (Timebase, Zoom, V/div, Trigger Level, Sample Rate, Lane Height, Vth), a 4-way navigation D-pad (horizontal pan + vertical channel offset / lane scroll), and adjustable trace width.
-  - Smooth pan/zoom, hardware triggers, cursors, measurements, and protocol decoder overlays.
+- **`backend/` (Rust — shared library + Linux server binary):**
+  - **Multi-device session manager:** Runs independent async sessions per connected device (`DSLogic U3Pro16`, `DSCope U3P100`, and built-in demo devices) so both instruments operate simultaneously without blocking each other.
+  - **USB & FPGA driver (`nusb`):** Pure-Rust USB 3.0/2.0 transport behind a clean `UsbTransport` trait (supporting both Linux `usbfs` and Android `UsbManager` file descriptors via `Device::from_fd`), SHA-256-verified FPGA `.bin` bitstream upload, and hardware register/trigger/calibration control.
+  - **Capture, DSP & export engine:** Hardware calibration/offset handling, Hann-windowed radix-2 FFT spectrum analysis, min/max viewport decimation, and `.vcd`/`.csv`/`.sr` capture exporters.
+  - **Protocol decoders:** Runs 68 unmodified upstream `sigrokproject/libsigrokdecode` Python decoders on Linux, with built-in zero-dependency Rust decoders (**PWM, SPI, I²C, UART**) on Android.
+  - **Local server (`axum`):** Serves the built Web UI over HTTP and streams decimated waveform frames + decoded annotations over WebSockets.
+- **`frontend/` (TypeScript + React + HiDPI Canvas):**
+  - Responsive, multi-screen workspace supporting **simultaneous dual-device views** with instant switching between **Tabs**, **Split Left / Right**, and **Split Top / Bottom** layouts, plus **Focus** and **Fullscreen** modes.
+  - Benchtop-style collapsible **Control Pad** per pane with tactile rotary encoders (Timebase, Zoom, V/div, Trigger Level, Sample Rate, Lane Height, Vth), a 4-way navigation D-pad (horizontal pan + hardware vertical channel offset / lane scroll), and adjustable trace width.
+- **`android/` (Kotlin + JNI):**
+  - Thin, pure-FOSS Android USB-C OTG wrapper embedding the compiled Rust core (`libdsv_pocketlabs.so`) and bundled Web UI inside a fullscreen `WebView` with `UsbManager` attach/detach handling.
 
 ---
 
@@ -87,7 +88,7 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 - **[INSTALL.md](INSTALL.md)** — Full installation guide for Ubuntu/Debian (`apt`), Arch (`pacman`), Fedora (`dnf`), openSUSE (`zypper`), Alpine (`apk`), Nix, and generic `rustup` + `nvm` setups.
 - **[FIRST_USE_TESTING.md](FIRST_USE_TESTING.md)** — Step-by-step first-use hardware checkout for the `DSCope U3P100` and `DSLogic U3Pro16` (with expandable beginner guides on probes, grounding, coupling, and `Vth`).
 - **[UI_GUIDE.md](UI_GUIDE.md)** — Complete oscilloscope & logic analyzer UI reference covering the benchtop rotary Control Pads, live FFT spectrum view, sigrok protocol decoders, and exports (with expandable units & fundamentals breakdowns).
-- **[ANDROID.md](ANDROID.md)** — Android USB-C OTG app install guide (via GitHub Actions `.apk` builds) and F-Droid submission setup.
+- **[ANDROID.md](ANDROID.md)** — Android USB-C OTG app installation, usage, and source build guide.
 
 ## Quick Start & Installation
 
@@ -108,16 +109,13 @@ Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another 
 
 ---
 
-## Project Roadmap
+## Project Milestones
 
-- [x] Select architecture (Rust backend + Browser Web UI) and pull upstream reference repos (`DSView`, `libsigrokdecode`)
-- [x] Initialize public repository and document device support scope
-- [x] Set up Rust & Node/TypeScript toolchains and local SHA-256-verified firmware cache
-- [x] Milestone 1: Scaffold Rust multi-device backend (with `UsbTransport` abstraction, live USB 3.0/2.0 scanner, and built-in Demo U3Pro16 & U3P100) + responsive Web UI (Tabs, Split L/R, Split T/B, Fullscreen & Focus mode)
-- [x] Milestone 2: Implement & bench-verify full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(both physical devices verified simultaneously on Ubuntu 26.04 LTS)*
-- [x] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live protocol annotation rendering in the Web UI
-- [x] Milestone 4: Capture export/save (`.vcd`, `.csv`, and PulseView-compatible `.sr` archives), live Log/Lin FFT spectrum view for DSCope U3P100, and expanded automated backend test suite (23 unit & HTTP integration tests)
-- [x] Android USB-C OTG App (v0.1 Verified Live): Native Kotlin USB-C OTG app (`android/`) reusing the Rust `nusb::Device::from_fd` hardware core + Web UI + built-in Rust PWM/SPI/I²C/UART decoders, automated GitHub Actions `.apk` builds, and F-Droid Fastlane metadata & recipe *(both physical U3P100 & U3Pro16 verified live at USB 3.0 SuperSpeed on Android)*
+- [x] **Milestone 1 — Core Architecture & Responsive UI:** Rust multi-device session manager (`UsbTransport` abstraction, USB 3.0/2.0 scanner, built-in Demo U3Pro16 & U3P100) + responsive Web UI (Tabs, Split L/R, Split T/B, Fullscreen & Focus mode).
+- [x] **Milestone 2 — Native Hardware Drivers:** Pure-Rust USB 3.0/2.0 FPGA upload, register/ADC/flash-calibration control, and hardware triggers for **DSLogic U3Pro16** and **DSCope U3P100** *(bench-verified on Ubuntu 26.04 LTS)*.
+- [x] **Milestone 3 — Rolling Protocol Decoders:** Upstream `sigrokproject/libsigrokdecode` Python bridge (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live beveled annotation rendering.
+- [x] **Milestone 4 — DSP, Exports & Tests:** Live Log/Lin FFT spectrum analyzer for DSCope U3P100, `.vcd`/`.csv`/PulseView `.sr` exports, benchtop rotary Control Pads, and 24 automated unit & HTTP integration tests.
+- [x] **Android USB-C OTG App:** Native Kotlin OTG wrapper (`android/`) reusing the Rust `nusb::Device::from_fd` hardware core + Web UI + built-in offline Rust PWM/SPI/I²C/UART decoders, automated CI `.apk` builds, and FOSS/F-Droid packaging metadata *(bench-verified live at USB 3.0 SuperSpeed on both physical instruments)*.
 
 ---
 
