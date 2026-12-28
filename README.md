@@ -72,6 +72,12 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 
 ---
 
+## Documentation
+
+- **[INSTALL.md](INSTALL.md)** — Full installation guide for Ubuntu/Debian (`apt`), Arch (`pacman`), Fedora (`dnf`), openSUSE (`zypper`), Alpine (`apk`), Nix, and generic `rustup` + `nvm` setups.
+- **[FIRST_USE_TESTING.md](FIRST_USE_TESTING.md)** — Step-by-step first-use hardware checkout for the `DSCope U3P100` and `DSLogic U3Pro16` (with expandable beginner guides on probes, grounding, coupling, and `Vth`).
+- **[UI_GUIDE.md](UI_GUIDE.md)** — Complete oscilloscope & logic analyzer UI reference covering the benchtop rotary Control Pads, live FFT spectrum view, sigrok protocol decoders, and exports (with expandable units & fundamentals breakdowns).
+
 ## Quick Start & Installation
 
 For full installation instructions across **Ubuntu/Debian (`apt`)**, **Arch (`pacman`)**, **Fedora (`dnf`)**, **openSUSE (`zypper`)**, **Alpine (`apk`)**, **Nix**, and generic **`rustup` + `nvm`** setups, see **[INSTALL.md](INSTALL.md)**.
