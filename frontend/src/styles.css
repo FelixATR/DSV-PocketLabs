@@ -322,9 +322,7 @@ body,
 
 .control-strip {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   padding: 3px 6px;
@@ -528,6 +526,9 @@ body,
     max-width: 115px;
   }
   .control-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
     padding: 2px 4px;
     gap: 4px;
   }

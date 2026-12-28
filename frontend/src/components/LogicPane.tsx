@@ -532,19 +532,6 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       {cfg && showControls && (
         <div className="control-strip">
           <label className="ctrl">
-            <span>Mode</span>
-            <select
-              value={cfg.mode}
-              onChange={(e) =>
-                updateCfg({ mode: e.target.value as 'stream' | 'buffer' })
-              }
-            >
-              <option value="stream">Stream</option>
-              <option value="buffer">Buffer (2 Gbit)</option>
-            </select>
-          </label>
-
-          <label className="ctrl">
             <span>Rate</span>
             <select
               value={Math.min(cfg.sample_rate_hz, maxAllowedRate)}
@@ -571,42 +558,6 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
               ))}
             </select>
           </label>
-
-          <label className="ctrl">
-            <span>Vth</span>
-            <select
-              value={cfg.threshold_v}
-              onChange={(e) => updateCfg({ threshold_v: Number(e.target.value) })}
-            >
-              {[0.9, 1.2, 1.65, 2.5, 3.3].map((v) => (
-                <option key={v} value={v}>
-                  {v.toFixed(2)} V
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="ctrl-group" title="Upstream sigrok protocol decoders">
-            {(['spi', 'i2c', 'uart'] as const).map((key) => {
-              const on = activeDecoders.some((d) => d.decoder_id === key);
-              return (
-                <button
-                  key={key}
-                  className={`chip ${on ? 'chip-on' : ''}`}
-                  onClick={() => toggleQuickDecoder(key)}
-                >
-                  {key.toUpperCase()}
-                </button>
-              );
-            })}
-            <button
-              className={`btn-xs ${decoderPickerOpen ? 'chip-on' : ''}`}
-              onClick={() => setDecoderPickerOpen((o) => !o)}
-              title={`Browse all ${catalog.length} upstream sigrok decoders`}
-            >
-              +PD ({catalog.length})
-            </button>
-          </div>
 
           <label className="ctrl">
             <span>Trig</span>
@@ -660,6 +611,55 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          <label className="ctrl">
+            <span>Vth</span>
+            <select
+              value={cfg.threshold_v}
+              onChange={(e) => updateCfg({ threshold_v: Number(e.target.value) })}
+            >
+              {[0.9, 1.2, 1.65, 2.5, 3.3].map((v) => (
+                <option key={v} value={v}>
+                  {v.toFixed(2)} V
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ctrl">
+            <span>Mode</span>
+            <select
+              value={cfg.mode}
+              onChange={(e) =>
+                updateCfg({ mode: e.target.value as 'stream' | 'buffer' })
+              }
+            >
+              <option value="stream">Stream</option>
+              <option value="buffer">Buffer (2 Gbit)</option>
+            </select>
+          </label>
+
+          <div className="ctrl-group" title="Upstream sigrok protocol decoders">
+            {(['spi', 'i2c', 'uart'] as const).map((key) => {
+              const on = activeDecoders.some((d) => d.decoder_id === key);
+              return (
+                <button
+                  key={key}
+                  className={`chip ${on ? 'chip-on' : ''}`}
+                  onClick={() => toggleQuickDecoder(key)}
+                >
+                  {key.toUpperCase()}
+                </button>
+              );
+            })}
+            <button
+              className={`btn-xs ${decoderPickerOpen ? 'chip-on' : ''}`}
+              onClick={() => setDecoderPickerOpen((o) => !o)}
+              title={`Browse all ${catalog.length} upstream sigrok decoders`}
+            >
+              +PD ({catalog.length})
+            </button>
           </div>
 
           {info.is_demo && (
