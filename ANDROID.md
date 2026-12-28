@@ -2,6 +2,10 @@
 
 **DSV-PocketLabs** includes a native Android USB-C OTG app (`android/`) that embeds the exact same Rust hardware driver (`libdsv_pocketlabs.so`) and React/Canvas Web UI inside a lightweight Kotlin `WebView` + `UsbManager` shell — **no root required**.
 
+| DSLogic U3Pro16 (USB 3.0 OTG · 16 fps · Live PWM Decode) | DSCope U3P100 (USB 3.0 OTG · Portrait Scope Pad) |
+| :---: | :---: |
+| ![DSLogic U3Pro16 live on Android USB-C OTG](docs/images/android-dslogic-landscape.png) | <img src="docs/images/android-dscope-portrait.png" alt="DSCope U3P100 live on Android USB-C OTG" width="210" /> |
+
 ---
 
 ## 1. Installing the APK from GitHub Actions (Fastest Way Today)
@@ -10,8 +14,8 @@ Every push to `main` (and every `v*` tag) automatically builds an installable An
 
 1. Open the **Actions** tab on `https://github.com/FelixATR/DSV-PocketLabs/actions`.
 2. Click the latest green **CI & Android APK Build** run.
-3. Under **Artifacts**, download **`dsv-pocketlabs-android-apk`** and unzip `app-debug.apk` on your Android phone/tablet.
-4. Tap `app-debug.apk` to install (Android will prompt once to allow installing from your browser/file manager).
+3. Under **Artifacts**, download **`dsv-pocketlabs-android-apk`** and unzip **`DSV-PocketLabs-android.apk`** on your Android phone/tablet.
+4. Tap **`DSV-PocketLabs-android.apk`** to install (Android will prompt once to allow installing from your browser/file manager).
 5. Plug your **DSLogic U3Pro16** or **DSCope U3P100** directly into your phone's USB-C port (using a data-capable USB-C to USB-C cable):
    - Android pops up *"Allow DSV-PocketLabs to access USB device?"* → tap **OK**.
    - On first launch, tap **Download & Verify** to fetch the SHA-256-verified FPGA bitstreams (`DSLogicU3Pro16.bin` & `DSCopeU3P100.bin`) into app storage.

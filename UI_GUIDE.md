@@ -15,6 +15,10 @@ A concise operational reference for the **DSV-PocketLabs** browser interface cov
 | **`Focus`** | Hides secondary chrome (subtitle, firmware badge, measurement footers, and control strips) to maximize waveform area—ideal on phones/tablets. |
 | **`⛶` (Fullscreen)** | Enters browser fullscreen mode (hides mobile address bars) with safe inset padding for rounded phone corners. |
 
+*Example: Simultaneous dual-device **Split Top/Bottom (`T/B`)** in Fullscreen + Focus mode:*
+
+![Simultaneous dual-device Split T/B fullscreen layout](docs/images/split-dual-device.png)
+
 ---
 
 ## 2. Oscilloscope Pane (`DSCope U3P100`)
@@ -53,6 +57,12 @@ A concise operational reference for the **DSV-PocketLabs** browser interface cov
   - **`CHx V/DIV`** — clockwise makes the trace taller (smaller `mV/div`), counter-clockwise makes it shorter.
   - **`TRIG LVL`** — fine trigger voltage steps scaled to `1/10` of the trigger channel's `V/div`.
 - **`TRACE W`:** Adjusts waveform line thickness (`0.8 px`–`5.0 px`) with a live preview bar.
+
+*Live `DSCope U3P100` captures — `1 kHz / 3.0 V` square wave on desktop (with time cursor) and on Android portrait (with bottom-docked Scope Control Pad):*
+
+| Desktop Scope View (`500 µs/div`, `1 V/div`) | Portrait Phone + Bottom-Docked Scope Pad |
+| :---: | :---: |
+| ![DSCope U3P100 desktop capture](docs/images/desktop-dscope-square.png) | <img src="docs/images/android-dscope-portrait.png" alt="DSCope U3P100 portrait mobile view with Control Pad" width="220" /> |
 
 <details>
 <summary><strong>New to Oscilloscopes?</strong> Units of measure, reading the grid, triggers, coupling &amp; FFT explained</summary>
@@ -120,6 +130,12 @@ A concise operational reference for the **DSV-PocketLabs** browser interface cov
   - **`LANE H`** — scales channel row height (`0.6×`–`3.0×`) so you can inspect specific lanes up close.
   - **`Vth`** — fine-tunes comparator threshold voltage in `0.05 V` detents (`0.50 V`–`3.50 V`).
 - **`TRACE W`:** Adjusts digital trace stroke thickness (`0.8 px`–`5.0 px`).
+
+*Live `DSLogic U3Pro16` captures — `D2` trigger-locked at 20% with live `PWM` protocol decoder pills (`50.0%` / `1000.0 µs` / `1.000 kHz`), `Δt` cursor, and right-docked Logic Control Pad:*
+
+![DSLogic U3Pro16 with Logic Control Pad and live PWM protocol decode](docs/images/android-dslogic-landscape.png)
+
+![DSLogic U3Pro16 trigger-locked capture with Δt cursor and upstream sigrok PWM decode](docs/images/desktop-dslogic-pwm.png)
 
 <details>
 <summary><strong>New to Logic Analyzers?</strong> Sample rate, capture depth, Stream vs Buffer, Vth &amp; export formats explained</summary>

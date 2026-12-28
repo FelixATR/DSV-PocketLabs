@@ -2,7 +2,15 @@
 
 A clean-sheet, modern Linux-friendly rewrite of the DreamSourceLab instrument software stack—built with a **Rust backend** and a responsive **browser Web UI**—specifically targeting DreamSourceLab's USB-C / USB 3.0 pocket lab pair: the **DSLogic U3Pro16** and **DSCope U3P100**.
 
-> **Status:** Milestones 1–4 Complete & Hardware Bench-Verified — Both physical instruments (**DSCope U3P100** on USB 3.0 and **DSLogic U3Pro16** on USB 2.0/3.0) are verified capturing live waveforms simultaneously through our pure-Rust `nusb` drivers, responsive Web UI with benchtop rotary Control Pads, live Log/Lin FFT spectrum analyzer, `.vcd`/`.csv`/`.sr` capture exports, and 68 upstream `sigrokproject/libsigrokdecode` protocol decoders.
+> **Status:** Milestones 1–4 & Android USB-C OTG Complete — Both physical instruments (**DSCope U3P100** and **DSLogic U3Pro16**) are bench-verified on **Linux (Ubuntu 26.04 LTS)** and **Android USB-C OTG (USB 3.0 SuperSpeed, no root)** through our shared pure-Rust `nusb` drivers, responsive Web UI with benchtop rotary Control Pads, live Log/Lin FFT spectrum analyzer, `.vcd`/`.csv`/`.sr` exports, and upstream `sigrokproject/libsigrokdecode` protocol decoders.
+
+## Screenshots
+
+| DSLogic U3Pro16 (USB 3.0 OTG + Logic Control Pad + Live PWM Decode) | DSCope U3P100 (USB 3.0 OTG + Portrait Scope Pad) |
+| :---: | :---: |
+| ![DSLogic U3Pro16 live on Android USB-C OTG](docs/images/android-dslogic-landscape.png) | <img src="docs/images/android-dscope-portrait.png" alt="DSCope U3P100 live on Android USB-C OTG" width="230" /> |
+
+![Simultaneous dual-device Split Top/Bottom fullscreen view](docs/images/split-dual-device.png)
 
 ## Why This Project Exists
 
@@ -18,6 +26,8 @@ DreamSourceLab's official **DSView** software (`DreamSourceLab/DSView`, last upd
 ## Planned Supported Devices (v1)
 
 Both target devices support **USB 3.0 (SuperSpeed)** and automatic **USB 2.0 (HighSpeed) fallback** using the same FPGA bitstreams (`DSLogicU3Pro16.bin` and `DSCopeU3P100.bin`).
+
+<img src="docs/images/hardware-pair.jpg" alt="DreamSourceLab DSLogic U3Pro16 and DSCope U3P100 hardware pair" width="340" />
 
 | Device | Category | USB VID:PID | Interface | Key Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
@@ -107,7 +117,7 @@ Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another 
 - [x] Milestone 2: Implement & bench-verify full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(both physical devices verified simultaneously on Ubuntu 26.04 LTS)*
 - [x] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live protocol annotation rendering in the Web UI
 - [x] Milestone 4: Capture export/save (`.vcd`, `.csv`, and PulseView-compatible `.sr` archives), live Log/Lin FFT spectrum view for DSCope U3P100, and expanded automated backend test suite (23 unit & HTTP integration tests)
-- [x] Future Goal (Android — v0.1 Scaffold & CI): Native Kotlin USB-C OTG app (`android/`) reusing the Rust `nusb::Device::from_fd` hardware core + Web UI + built-in Rust PWM/SPI/I²C/UART decoders, automated GitHub Actions `.apk` builds, and F-Droid Fastlane metadata & recipe *(ready for physical phone testing)*
+- [x] Android USB-C OTG App (v0.1 Verified Live): Native Kotlin USB-C OTG app (`android/`) reusing the Rust `nusb::Device::from_fd` hardware core + Web UI + built-in Rust PWM/SPI/I²C/UART decoders, automated GitHub Actions `.apk` builds, and F-Droid Fastlane metadata & recipe *(both physical U3P100 & U3Pro16 verified live at USB 3.0 SuperSpeed on Android)*
 
 ---
 

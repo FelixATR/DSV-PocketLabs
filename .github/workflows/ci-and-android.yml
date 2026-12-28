@@ -88,21 +88,31 @@ jobs:
         with:
           gradle-version: 8.11.1
 
-      - name: Build Android APK (Debug & Release)
-        run: gradle -p android assembleDebug assembleRelease
+      - name: Build Android APK
+        run: |
+          if [ -n "${KEYSTORE_FILE:-}" ]; then
+            gradle -p android assembleRelease
+          else
+            gradle -p android assembleDebug
+          fi
 
-      - name: Upload Android APK artifacts
+      - name: Package installable APK
+        run: |
+          mkdir -p android/dist
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk android/dist/DSV-PocketLabs-android.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk android/dist/DSV-PocketLabs-android.apk
+          fi
+
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: dsv-pocketlabs-android-apk
-          path: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/outputs/apk/release/*.apk
+          path: android/dist/DSV-PocketLabs-android.apk
 
       - name: Publish APK to GitHub Release on version tags
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/outputs/apk/release/*.apk
+          files: android/dist/DSV-PocketLabs-android.apk

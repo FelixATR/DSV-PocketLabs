@@ -15,6 +15,8 @@ A step-by-step bench checkout for verifying your **DSCope U3P100** (`2A0E:002B`)
    - Device dropdown lists physical entries: `DSCope U3P100 (USB 3.0)` / `DSLogic U3Pro16 (USB 3.0)` (or `USB 2.0` if on a USB 2.0 cable/port—both work).
    - Select the physical device (not `(Demo)`) in the pane header.
 
+<img src="docs/images/hardware-pair.jpg" alt="DSLogic U3Pro16 and DSCope U3P100 hardware" width="320" />
+
 ---
 
 ## 1. Testing the Oscilloscope (`DSCope U3P100`)
@@ -40,6 +42,10 @@ A step-by-step bench checkout for verifying your **DSCope U3P100** (`2A0E:002B`)
 5. **Verify Control Pad & Export:**
    - Click **`🎛 Pad`**, select your active channel (`CH1`/`CH2`), and test **`▲`/`▼`** (shifts the trace vertically via the U3P100's analog offset DAC) and **`TIMEBASE` / `V/DIV` / `TRACE W`**.
    - Click **`↓ CSV`** to confirm a timestamped `.csv` download.
+
+*Expected result on a `1.000 kHz` / `3.0 V` square wave (`500 µs/div`, `1 V/div`, `DC`):*
+
+![Expected DSCope U3P100 1 kHz 3V square wave capture](docs/images/desktop-dscope-square.png)
 
 <details>
 <summary><strong>New to Oscilloscopes?</strong> Probe 1× vs 10×, why ground clips matter, DC vs AC coupling, and common gotchas</summary>
@@ -82,6 +88,10 @@ A step-by-step bench checkout for verifying your **DSCope U3P100** (`2A0E:002B`)
    - Three decoded rows appear below the waveforms reading **`50.0%`**, **`1000.0 µs`**, and **`1.000 kHz`**.
 5. **Verify Exports:**
    - Click **`↓ VCD`** (GTKWave/Surfer), **`↓ .sr`** (PulseView/sigrok), and **`↓ CSV`** to confirm all three download cleanly.
+
+*Expected result on `D2` with `Trig: D2 ↗`, bank `0–3`, and the `PWM` protocol decoder enabled:*
+
+![Expected DSLogic U3Pro16 D2 trigger-locked capture with PWM decode](docs/images/desktop-dslogic-pwm.png)
 
 <details>
 <summary><strong>New to Logic Analyzers?</strong> Digital 0/1 vs analog, threshold voltage (Vth), triggers, and sample rate</summary>
