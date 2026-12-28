@@ -130,9 +130,17 @@ pub struct LogicConfig {
     pub sample_limit: u64,
     pub threshold_v: f32,
     pub enabled_channels: u16,
+    #[serde(default)]
+    pub trigger_channel: Option<u8>,
+    #[serde(default = "default_trigger_edge")]
+    pub trigger_edge: String,
     pub demo_pattern: String,
     #[serde(default)]
     pub decoders: Vec<ActiveDecoder>,
+}
+
+fn default_trigger_edge() -> String {
+    "rising".to_string()
 }
 
 impl Default for LogicConfig {
@@ -143,6 +151,8 @@ impl Default for LogicConfig {
             sample_limit: 4096,
             threshold_v: 1.65,
             enabled_channels: 0xFFFF,
+            trigger_channel: None,
+            trigger_edge: default_trigger_edge(),
             demo_pattern: "mixed_protocols".to_string(),
             decoders: default_demo_decoders(),
         }

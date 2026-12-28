@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::usb::protocol::{
     DslCtl, DslProtocol, DslSetting, FpgaInitInfo, ADC_CLK_INIT_500M, HALF_MODE_BIT,
-    QUAR_MODE_BIT, SLOW_ACQ_BIT, STREAM_MODE_BIT, VTH_ADDR,
+    QUAR_MODE_BIT, SLOW_ACQ_BIT, STREAM_MODE_BIT, TRIG_EN_BIT, VTH_ADDR,
 };
 use crate::usb::UsbTransport;
 
@@ -88,7 +88,7 @@ impl<T: UsbTransport> DsLogicU3Pro16<T> {
         Ok(())
     }
 
-    pub fn build_setting(&self, cfg: &LogicConfig) -> (DslSetting, u64, usize) {
+    pub fn build_setting(&self, cfg: &LogicConfig) -> (DslSetting, u64, u64, usize) {
         let enabled_mask = if cfg.enabled_channels == 0 {
             0x0001
         } else {
@@ -128,6 +128,13 @@ impl<T: UsbTransport> DsLogicU3Pro16<T> {
         let bytes_per_ms = ((sample_rate as f64 / 1000.0) * (ch_num as f64) / 8.0).ceil() as u64;
 
         let mut mode: u16 = 0;
+        let trig_active = cfg
+            .trigger_channel
+            .map(|ch| ch < 16 && (enabled_mask & (1u16 << ch)) != 0)
+            .unwrap_or(false);
+        if trig_active {
+            mode |= 1 << TRIG_EN_BIT;
+        }
         if sample_rate == HALF_SAMPLERATE_HZ {
             mode |= 1 << HALF_MODE_BIT;
         }
@@ -158,7 +165,26 @@ impl<T: UsbTransport> DsLogicU3Pro16<T> {
         setting.trig_glb = ((ch_num as u16) & 0x1F) << 8;
         setting.ch_en_l = enabled_mask;
 
-        (setting, actual_samples, actual_bytes)
+        // Hardware single-stage edge trigger (matches trigger.c ds_trigger_get_mask0/value0/edge0)
+        if let Some(ch) = cfg.trigger_channel.filter(|_| trig_active) {
+            let bit = 1u16 << ch;
+            let (mut mask0, mut value0, mut edge0) = match cfg.trigger_edge.as_str() {
+                "falling" => (!bit, 0u16, bit),
+                "either" => (0xFFFFu16, 0u16, bit),
+                _ => (!bit, bit, bit), // rising
+            };
+            // In 1 GHz (QUAR_MODE_BIT) with ADF4360, trigger bits mirror across low/high byte
+            if (mode & (1 << QUAR_MODE_BIT)) != 0 {
+                mask0 = (mask0 & 0x00FF) | ((mask0 & 0x00FF) << 8);
+                value0 = (value0 & 0x00FF) | ((value0 & 0x00FF) << 8);
+                edge0 = (edge0 & 0x00FF) | ((edge0 & 0x00FF) << 8);
+            }
+            setting.trig_mask0[0] = mask0;
+            setting.trig_value0[0] = value0;
+            setting.trig_edge0[0] = edge0;
+        }
+
+        (setting, sample_rate, actual_samples, actual_bytes)
     }
 
     pub fn capture_frame(
@@ -172,15 +198,19 @@ impl<T: UsbTransport> DsLogicU3Pro16<T> {
         // Stop any previous GPIF transfer before re-arming
         self.proto.ctl_wr(DslCtl::Stop, 0, &[])?;
 
-        let (setting, actual_samples, expected_bytes) = self.build_setting(cfg);
+        let (setting, sample_rate, actual_samples, expected_bytes) = self.build_setting(cfg);
         let enabled_mask = setting.ch_en_l;
         self.proto.arm_fpga(&setting)?;
         self.proto.start_capture()?;
 
-        // Read 1024-byte trigger position header first
-        let hdr = self
-            .proto
-            .read_trigger_header(Duration::from_millis(2500))?;
+        // Read 1024-byte trigger position header first (cleanly stop FPGA on trigger wait timeout)
+        let hdr = match self.proto.read_trigger_header(Duration::from_millis(2500)) {
+            Ok(h) => h,
+            Err(err) => {
+                let _ = self.proto.stop_capture(false);
+                return Err(err);
+            }
+        };
 
         let mut collected = Vec::with_capacity(expected_bytes);
         let chunk_align = if self.proto.link_speed() == UsbSpeed::SuperSpeed {
@@ -211,7 +241,7 @@ impl<T: UsbTransport> DsLogicU3Pro16<T> {
             actual_samples as u32,
             device_id,
             seq,
-            cfg.sample_rate_hz,
+            sample_rate,
             hdr.real_pos.min(actual_samples as u32),
         ))
     }
@@ -395,9 +425,17 @@ mod tests {
             sample_limit: 1024,
             threshold_v: 1.65,
             enabled_channels: 0b11,
+            trigger_channel: Some(1),
+            trigger_edge: "rising".into(),
             demo_pattern: "mixed_protocols".into(),
             decoders: Vec::new(),
         };
+        let (setting, _, _, _) = drv.build_setting(&cfg);
+        assert_ne!(setting.mode & (1 << TRIG_EN_BIT), 0);
+        assert_eq!(setting.trig_mask0[0], !(1u16 << 1));
+        assert_eq!(setting.trig_value0[0], 1u16 << 1);
+        assert_eq!(setting.trig_edge0[0], 1u16 << 1);
+
         let frame = drv.capture_frame("usb-u3pro16", 1, &cfg).expect("capture");
         assert_eq!(frame.num_samples, 1024);
         assert_eq!(frame.lanes.len(), 2);

@@ -172,6 +172,17 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     updateCfg({ decoders: (cfg.decoders ?? []).filter((d) => d.id !== id) });
   };
 
+  const toggleChannelBank = (bankMask: number) => {
+    if (!cfg) return;
+    const isOn = (cfg.enabled_channels & bankMask) !== 0;
+    const next = isOn
+      ? cfg.enabled_channels & ~bankMask
+      : cfg.enabled_channels | bankMask;
+    // Keep at least one 4-channel bank enabled
+    if (next === 0) return;
+    updateCfg({ enabled_channels: next });
+  };
+
   const selectedCatalogMeta = catalog.find((c) => c.id === selectedNewDecoder);
 
   const addCustomDecoder = () => {
@@ -597,25 +608,58 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
             </button>
           </div>
 
-          <div className="ctrl-group">
-            <button
-              className={`chip ${cfg.enabled_channels === 0xffff ? 'chip-on' : ''}`}
-              onClick={() => updateCfg({ enabled_channels: 0xffff })}
+          <label className="ctrl">
+            <span>Trig</span>
+            <select
+              value={cfg.trigger_channel === null || cfg.trigger_channel === undefined ? '' : String(cfg.trigger_channel)}
+              onChange={(e) => {
+                const v = e.target.value;
+                updateCfg({ trigger_channel: v === '' ? null : Number(v) });
+              }}
+              title="Hardware trigger channel"
             >
-              All 16
-            </button>
-            <button
-              className={`chip ${cfg.enabled_channels === 0x00ff ? 'chip-on' : ''}`}
-              onClick={() => updateCfg({ enabled_channels: 0x00ff })}
-            >
-              D0–D7
-            </button>
-            <button
-              className={`chip ${cfg.enabled_channels === 0xff00 ? 'chip-on' : ''}`}
-              onClick={() => updateCfg({ enabled_channels: 0xff00 })}
-            >
-              D8–D15
-            </button>
+              <option value="">Off</option>
+              {Array.from({ length: 16 }, (_, n) => (
+                <option key={n} value={n}>
+                  D{n}
+                </option>
+              ))}
+            </select>
+            {cfg.trigger_channel !== null && cfg.trigger_channel !== undefined && (
+              <select
+                value={cfg.trigger_edge ?? 'rising'}
+                onChange={(e) =>
+                  updateCfg({
+                    trigger_edge: e.target.value as 'rising' | 'falling' | 'either',
+                  })
+                }
+                title="Trigger edge"
+              >
+                <option value="rising">↗</option>
+                <option value="falling">↘</option>
+                <option value="either">↕</option>
+              </select>
+            )}
+          </label>
+
+          <div className="ctrl-group" title="Toggle 4-channel banks independently">
+            {[
+              { label: '0–3', mask: 0x000f },
+              { label: '4–7', mask: 0x00f0 },
+              { label: '8–11', mask: 0x0f00 },
+              { label: '12–15', mask: 0xf000 },
+            ].map((bank) => {
+              const on = (cfg.enabled_channels & bank.mask) !== 0;
+              return (
+                <button
+                  key={bank.label}
+                  className={`chip ${on ? 'chip-on' : ''}`}
+                  onClick={() => toggleChannelBank(bank.mask)}
+                >
+                  {bank.label}
+                </button>
+              );
+            })}
           </div>
 
           {info.is_demo && (

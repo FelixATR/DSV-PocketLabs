@@ -108,6 +108,8 @@ export interface LogicConfig {
   sample_limit: number;
   threshold_v: number;
   enabled_channels: number;
+  trigger_channel: number | null;
+  trigger_edge: 'rising' | 'falling' | 'either';
   demo_pattern: string;
   decoders: ActiveDecoder[];
 }

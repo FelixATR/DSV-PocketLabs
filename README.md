@@ -2,7 +2,7 @@
 
 A clean-sheet, modern Linux-friendly rewrite of the DreamSourceLab instrument software stack—built with a **Rust backend** and a responsive **browser Web UI**—specifically targeting DreamSourceLab's USB-C / USB 3.0 pocket lab pair: the **DSLogic U3Pro16** and **DSCope U3P100**.
 
-> **Status:** Milestones 1–3 Complete — Multi-device Rust backend (native USB 3.0/2.0 drivers for **DSLogic U3Pro16** & **DSCope U3P100**), responsive mobile/desktop Web UI (Tabs, Split L/R, Split T/B, Fullscreen & Focus mode), and live upstream `sigrokproject/libsigrokdecode` protocol decoding (68 logic decoders on Python 3 without C `libsigrokdecode` compilation) are built, unit-tested, and ready for physical bench testing.
+> **Status:** Milestones 1–3 Complete & Hardware Bench-Verified — Both physical instruments (**DSCope U3P100** on USB 3.0 and **DSLogic U3Pro16** on USB 2.0/3.0) are verified capturing live waveforms simultaneously through our pure-Rust `nusb` drivers, responsive mobile/desktop Web UI, and upstream `sigrokproject/libsigrokdecode` protocol decoders (68 logic decoders).
 
 ## Why This Project Exists
 
@@ -107,9 +107,9 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 - [x] Initialize public repository and document device support scope
 - [x] Set up Rust & Node/TypeScript toolchains and local SHA-256-verified firmware cache
 - [x] Milestone 1: Scaffold Rust multi-device backend (with `UsbTransport` abstraction, live USB 3.0/2.0 scanner, and built-in Demo U3Pro16 & U3P100) + responsive Web UI (Tabs, Split L/R, Split T/B, Fullscreen & Focus mode)
-- [x] Milestone 2: Implement full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(unit-tested; ready for physical hardware verification once plugged in with Linux `udev` rules)*
+- [x] Milestone 2: Implement & bench-verify full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(both physical devices verified simultaneously on Ubuntu 26.04 LTS)*
 - [x] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live protocol annotation rendering in the Web UI
-- [ ] Milestone 4: Physical bench validation & tuning with live **DSLogic U3Pro16** and **DSCope U3P100** hardware (plus capture export/save `.vcd`/`.sr`/CSV & FFT spectrum view)
+- [ ] Milestone 4: Capture export/save (`.vcd` / `.csv` / `.sr`), FFT spectrum view for DSCope U3P100, and expanded automated backend/frontend test coverage
 - [ ] Future Goal (Android): Build a parallel Android app allowing direct USB-C OTG connection of the **DSLogic U3Pro16** or **DSCope U3P100** to a phone or tablet, reusing the Rust hardware core (via Android `UsbManager` file descriptors) and the responsive Web UI
 
 ---
