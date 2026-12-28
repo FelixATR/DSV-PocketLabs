@@ -33,7 +33,9 @@ Builds:
       - npm run build --prefix frontend
       - mkdir -p android/app/src/main/assets/web
       - cp -r frontend/dist/. android/app/src/main/assets/web/
-      - cargo ndk -t arm64-v8a -t armeabi-v7a -o android/app/src/main/jniLibs build --manifest-path backend/Cargo.toml --release --lib
+      - pushd backend
+      - cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release --lib
+      - popd
       - popd
 
 AutoUpdateMode: Version
