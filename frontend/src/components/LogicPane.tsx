@@ -268,18 +268,38 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
 
     const totalSamples = frame.num_samples;
     const visibleSamples = Math.max(32, totalSamples / zoom);
-    const startSample = Math.max(
-      0,
-      Math.min(totalSamples - visibleSamples, pan * totalSamples),
-    );
+    const triggerAnchored =
+      cfg?.trigger_channel !== null && cfg?.trigger_channel !== undefined;
+    const TRIG_ANCHOR = 0.2;
+    const startSample = triggerAnchored
+      ? Math.max(
+          -visibleSamples * 0.85,
+          Math.min(
+            totalSamples - visibleSamples * 0.15,
+            frame.trigger_sample - visibleSamples * TRIG_ANCHOR + pan * totalSamples,
+          ),
+        )
+      : Math.max(0, Math.min(totalSamples - visibleSamples, pan * totalSamples));
     const endSample = startSample + visibleSamples;
 
     const sampleToX = (s: number) =>
       labelWidth + ((s - startSample) / visibleSamples) * plotWidth;
+    const dataStartX = Math.max(labelWidth, sampleToX(0));
+    const dataEndX = Math.min(width, sampleToX(totalSamples));
 
     // Label gutter background
     ctx.fillStyle = '#0f1623';
     ctx.fillRect(0, 0, labelWidth, height);
+
+    // Subtle pre/post capture shading when trigger-anchored before sample 0 or past end
+    if (dataStartX > labelWidth) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+      ctx.fillRect(labelWidth, 0, dataStartX - labelWidth, height);
+    }
+    if (dataEndX < width) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+      ctx.fillRect(dataEndX, 0, width - dataEndX, height);
+    }
 
     // Subtle vertical timing grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
@@ -330,25 +350,27 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       ctx.rect(labelWidth, yTop, plotWidth, laneH);
       ctx.clip();
 
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      let curX = labelWidth;
-      let curY = level ? yHigh : yLow;
-      ctx.moveTo(curX, curY);
+      if (dataEndX > dataStartX) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        let curX = dataStartX;
+        let curY = level ? yHigh : yLow;
+        ctx.moveTo(curX, curY);
 
-      while (edgeIdx < lane.edges.length && lane.edges[edgeIdx] <= endSample) {
-        const nextX = sampleToX(lane.edges[edgeIdx]);
-        ctx.lineTo(nextX, curY);
-        level = level ? 0 : 1;
-        const nextY = level ? yHigh : yLow;
-        ctx.lineTo(nextX, nextY);
-        curX = nextX;
-        curY = nextY;
-        edgeIdx++;
+        while (edgeIdx < lane.edges.length && lane.edges[edgeIdx] <= endSample) {
+          const nextX = sampleToX(lane.edges[edgeIdx]);
+          ctx.lineTo(nextX, curY);
+          level = level ? 0 : 1;
+          const nextY = level ? yHigh : yLow;
+          ctx.lineTo(nextX, nextY);
+          curX = nextX;
+          curY = nextY;
+          edgeIdx++;
+        }
+        ctx.lineTo(dataEndX, curY);
+        ctx.stroke();
       }
-      ctx.lineTo(width, curY);
-      ctx.stroke();
       ctx.restore();
     });
 
@@ -461,7 +483,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     }
 
     ctx.restore();
-  }, [stream.logicFrame, zoom, pan, hoverNorm, viewportTick]);
+  }, [stream.logicFrame, cfg?.trigger_channel, zoom, pan, hoverNorm, viewportTick]);
 
   const showControls = !compactControls && controlsOpen;
   const activeDecoders = cfg?.decoders ?? [];
@@ -565,6 +587,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
               value={cfg.trigger_channel === null || cfg.trigger_channel === undefined ? '' : String(cfg.trigger_channel)}
               onChange={(e) => {
                 const v = e.target.value;
+                setPan(0);
                 updateCfg({ trigger_channel: v === '' ? null : Number(v) });
               }}
               title="Hardware trigger channel"
@@ -763,8 +786,11 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
           setHoverNorm((e.clientX - rect.left - labelW) / plotW);
           if (dragRef.current) {
             const dx = (e.clientX - dragRef.current.x) / plotW;
-            const maxPan = Math.max(0, 1 - 1 / zoom);
-            setPan(Math.max(0, Math.min(maxPan, dragRef.current.startPan - dx / zoom)));
+            const triggerAnchored =
+              cfg?.trigger_channel !== null && cfg?.trigger_channel !== undefined;
+            const minPan = triggerAnchored ? -1 : 0;
+            const maxPan = triggerAnchored ? 1 : Math.max(0, 1 - 1 / zoom);
+            setPan(Math.max(minPan, Math.min(maxPan, dragRef.current.startPan - dx / zoom)));
           }
         }}
         onPointerUp={() => {
