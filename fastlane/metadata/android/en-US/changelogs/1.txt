@@ -1,0 +1,5 @@
+Initial Android USB-C OTG release:
+- Direct USB-C OTG support for DSLogic U3Pro16 (2A0E:002A) and DSCope U3P100 (2A0E:002B)
+- Touch-friendly rotary Control Pads, live FFT spectrum view, and built-in PWM/SPI/I2C/UART decoders
+- One-tap .vcd, .sr, and .csv export to Android Downloads
+- SHA-256 verified FPGA firmware download prompt + offline Demo mode

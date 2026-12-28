@@ -2,10 +2,11 @@ pub mod dslogic;
 pub mod dscope;
 pub mod protocol;
 
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use nusb::transfer::{Control, ControlType, Recipient, RequestBuffer};
-use nusb::Interface;
+use nusb::{Device, Interface};
 
 use crate::model::{
     DeviceKind, UsbSpeed, DSCOPE_U3P100_PID, DSLOGIC_U3PRO16_PID, DSL_VENDOR_ID,
@@ -109,6 +110,38 @@ impl NusbTransport {
             speed,
             runtime,
         })
+    }
+
+    /// Wraps an already-open Linux/Android usbfs file descriptor (e.g. from Android
+    /// `UsbManager.openDevice(device).fileDescriptor`) without double-closing the caller's FD.
+    pub fn from_owned_fd(fd: OwnedFd, speed: UsbSpeed) -> Result<Self, String> {
+        let runtime = tokio::runtime::Handle::current();
+        let device = Device::from_fd(fd)
+            .map_err(|e| format!("Failed wrapping USB file descriptor: {e}"))?;
+        let interface = device
+            .claim_interface(USB_INTERFACE)
+            .map_err(|e| format!("Failed to claim USB interface {USB_INTERFACE}: {e}"))?;
+
+        Ok(Self {
+            interface,
+            speed,
+            runtime,
+        })
+    }
+
+    /// Safely duplicates a raw file descriptor passed across FFI/JNI into an `OwnedFd`.
+    ///
+    /// # Safety
+    /// Caller must guarantee `raw_fd` is a valid, open file descriptor for the duration of this call.
+    #[allow(dead_code)]
+    pub unsafe fn dup_raw_fd(raw_fd: i32) -> Result<OwnedFd, String> {
+        if raw_fd < 0 {
+            return Err(format!("Invalid USB file descriptor: {raw_fd}"));
+        }
+        let borrowed = BorrowedFd::borrow_raw(raw_fd);
+        borrowed
+            .try_clone_to_owned()
+            .map_err(|e| format!("Failed duplicating USB fd {raw_fd}: {e}"))
     }
 }
 
@@ -223,38 +256,48 @@ pub struct DiscoveredUsbDevice {
 ///
 /// Both USB 3.0 (SuperSpeed) and USB 2.0 (HighSpeed) links are accepted.
 pub fn scan_supported_usb_devices() -> Result<Vec<DiscoveredUsbDevice>, String> {
-    let devices = nusb::list_devices().map_err(|e| format!("USB enumeration failed: {e}"))?;
-    let mut found = Vec::new();
-
-    for info in devices {
-        if info.vendor_id() != DSL_VENDOR_ID {
-            continue;
-        }
-        let kind = match info.product_id() {
-            DSLOGIC_U3PRO16_PID => DeviceKind::LogicU3Pro16,
-            DSCOPE_U3P100_PID => DeviceKind::ScopeU3P100,
-            _ => continue,
-        };
-
-        let usb_speed = map_nusb_speed(info.speed());
-        let bus = info.bus_number();
-        let address = info.device_address();
-        let slug = match kind {
-            DeviceKind::LogicU3Pro16 => "u3pro16",
-            DeviceKind::ScopeU3P100 => "u3p100",
-        };
-        let id = format!("usb-{slug}-b{bus}-a{address}");
-
-        found.push(DiscoveredUsbDevice {
-            id,
-            kind,
-            vid: info.vendor_id(),
-            pid: info.product_id(),
-            usb_speed,
-            bus,
-            address,
-        });
+    #[cfg(target_os = "android")]
+    {
+        // On Android, USB devices are discovered and opened via android.hardware.usb.UsbManager
+        // and attached into SessionManager via JNI rather than scanning /dev/bus/usb directly.
+        Ok(Vec::new())
     }
 
-    Ok(found)
+    #[cfg(not(target_os = "android"))]
+    {
+        let devices = nusb::list_devices().map_err(|e| format!("USB enumeration failed: {e}"))?;
+        let mut found = Vec::new();
+
+        for info in devices {
+            if info.vendor_id() != DSL_VENDOR_ID {
+                continue;
+            }
+            let kind = match info.product_id() {
+                DSLOGIC_U3PRO16_PID => DeviceKind::LogicU3Pro16,
+                DSCOPE_U3P100_PID => DeviceKind::ScopeU3P100,
+                _ => continue,
+            };
+
+            let usb_speed = map_nusb_speed(info.speed());
+            let bus = info.bus_number();
+            let address = info.device_address();
+            let slug = match kind {
+                DeviceKind::LogicU3Pro16 => "u3pro16",
+                DeviceKind::ScopeU3P100 => "u3p100",
+            };
+            let id = format!("usb-{slug}-b{bus}-a{address}");
+
+            found.push(DiscoveredUsbDevice {
+                id,
+                kind,
+                vid: info.vendor_id(),
+                pid: info.product_id(),
+                usb_speed,
+                bus,
+                address,
+            });
+        }
+
+        Ok(found)
+    }
 }

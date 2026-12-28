@@ -77,6 +77,7 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
 - **[INSTALL.md](INSTALL.md)** — Full installation guide for Ubuntu/Debian (`apt`), Arch (`pacman`), Fedora (`dnf`), openSUSE (`zypper`), Alpine (`apk`), Nix, and generic `rustup` + `nvm` setups.
 - **[FIRST_USE_TESTING.md](FIRST_USE_TESTING.md)** — Step-by-step first-use hardware checkout for the `DSCope U3P100` and `DSLogic U3Pro16` (with expandable beginner guides on probes, grounding, coupling, and `Vth`).
 - **[UI_GUIDE.md](UI_GUIDE.md)** — Complete oscilloscope & logic analyzer UI reference covering the benchtop rotary Control Pads, live FFT spectrum view, sigrok protocol decoders, and exports (with expandable units & fundamentals breakdowns).
+- **[ANDROID.md](ANDROID.md)** — Android USB-C OTG app install guide (via GitHub Actions `.apk` builds) and F-Droid submission setup.
 
 ## Quick Start & Installation
 
@@ -106,7 +107,7 @@ Then open `http://localhost:8765` (or `http://<your-host-ip>:8765` from another 
 - [x] Milestone 2: Implement & bench-verify full USB 3.0/2.0 FPGA upload, register/ADC control, and capture drivers for **DSLogic U3Pro16** and **DSCope U3P100** *(both physical devices verified simultaneously on Ubuntu 26.04 LTS)*
 - [x] Milestone 3: Integrate upstream `sigrokproject/libsigrokdecode` Python protocol decoders (68 logic decoders including SPI, I²C, UART, CAN, PWM, I²S, JTAG, SWD) with live protocol annotation rendering in the Web UI
 - [x] Milestone 4: Capture export/save (`.vcd`, `.csv`, and PulseView-compatible `.sr` archives), live Log/Lin FFT spectrum view for DSCope U3P100, and expanded automated backend test suite (23 unit & HTTP integration tests)
-- [ ] Future Goal (Android): Build a parallel Android app allowing direct USB-C OTG connection of the **DSLogic U3Pro16** or **DSCope U3P100** to a phone or tablet, reusing the Rust hardware core (via Android `UsbManager` file descriptors) and the responsive Web UI
+- [x] Future Goal (Android — v0.1 Scaffold & CI): Native Kotlin USB-C OTG app (`android/`) reusing the Rust `nusb::Device::from_fd` hardware core + Web UI + built-in Rust PWM/SPI/I²C/UART decoders, automated GitHub Actions `.apk` builds, and F-Droid Fastlane metadata & recipe *(ready for physical phone testing)*
 
 ---
 

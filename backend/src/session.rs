@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,6 +40,7 @@ pub struct DeviceSession {
     pub last_scope_frame: RwLock<Option<ScopeFrame>>,
     pub last_logic_frame: RwLock<Option<LogicFrame>>,
     pub tx: broadcast::Sender<WsServerMessage>,
+    external_fd: Arc<Mutex<Option<OwnedFd>>>,
     hw_driver: Arc<Mutex<Option<PhysicalDriver>>>,
 }
 
@@ -51,6 +53,30 @@ impl DeviceSession {
         usb_speed: UsbSpeed,
         bus: Option<u8>,
         address: Option<u8>,
+        start_running: bool,
+    ) -> Arc<Self> {
+        Self::new_with_fd(
+            id,
+            kind,
+            name,
+            is_demo,
+            usb_speed,
+            bus,
+            address,
+            None,
+            start_running,
+        )
+    }
+
+    pub fn new_with_fd(
+        id: String,
+        kind: DeviceKind,
+        name: String,
+        is_demo: bool,
+        usb_speed: UsbSpeed,
+        bus: Option<u8>,
+        address: Option<u8>,
+        external_fd: Option<OwnedFd>,
         start_running: bool,
     ) -> Arc<Self> {
         let (tx, _) = broadcast::channel(64);
@@ -76,6 +102,7 @@ impl DeviceSession {
             last_scope_frame: RwLock::new(None),
             last_logic_frame: RwLock::new(None),
             tx,
+            external_fd: Arc::new(Mutex::new(external_fd)),
             hw_driver: Arc::new(Mutex::new(None)),
         })
     }
@@ -160,10 +187,18 @@ impl DeviceSession {
         }
 
         // Physical USB hardware path (DSLogic U3Pro16 / DSCope U3P100)
-        let Some((bus, address)) = self.bus.zip(self.address) else {
+        // Supports both Linux bus:address enumeration and Android UsbManager file descriptors.
+        let bus_addr = self.bus.zip(self.address);
+        let ext_fd_arc = Arc::clone(&self.external_fd);
+        let has_ext_fd = ext_fd_arc
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        if bus_addr.is_none() && !has_ext_fd {
             return;
-        };
+        }
         let kind = self.kind;
+        let usb_speed = self.usb_speed;
         let device_id = self.id.clone();
         let drv_arc = Arc::clone(&self.hw_driver);
         let fw_store = firmware.clone();
@@ -176,7 +211,17 @@ impl DeviceSession {
                 .map_err(|_| "Hardware driver mutex poisoned".to_string())?;
 
             if guard.is_none() {
-                let transport = NusbTransport::open_by_bus_address(bus, address, kind)?;
+                let transport = if let Some(cloned_fd) = ext_fd_arc
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.as_ref().and_then(|f| f.try_clone().ok()))
+                {
+                    NusbTransport::from_owned_fd(cloned_fd, usb_speed)?
+                } else if let Some((bus, address)) = bus_addr {
+                    NusbTransport::open_by_bus_address(bus, address, kind)?
+                } else {
+                    return Err("USB transport unavailable".into());
+                };
                 match kind {
                     DeviceKind::LogicU3Pro16 => {
                         let drv = DsLogicU3Pro16::open(transport, &fw_store)?;
@@ -386,10 +431,17 @@ impl SessionManager {
                     self.register_session(session).await;
                 }
 
-                // Prune disconnected physical USB devices while keeping demo devices
+                // Prune disconnected physical USB devices while keeping demo and external-FD devices
                 {
                     let mut map = self.sessions.write().await;
-                    map.retain(|id, sess| sess.is_demo || active_usb_ids.contains(id));
+                    map.retain(|id, sess| {
+                        let is_ext = sess
+                            .external_fd
+                            .lock()
+                            .map(|g| g.is_some())
+                            .unwrap_or(false);
+                        sess.is_demo || is_ext || active_usb_ids.contains(id)
+                    });
                 }
                 Ok(self.list_devices().await)
             }
@@ -397,6 +449,51 @@ impl SessionManager {
                 warn!("USB scan warning: {err}");
                 Ok(self.list_devices().await)
             }
+        }
+    }
+
+    /// Registers a physical DreamSourceLab device opened via Android `UsbManager`
+    /// (passing a duplicated `OwnedFd`).
+    #[allow(dead_code)]
+    pub async fn attach_external_usb(
+        self: &Arc<Self>,
+        id: String,
+        kind: DeviceKind,
+        usb_speed: UsbSpeed,
+        fd: OwnedFd,
+    ) {
+        let label = format!("{} ({})", kind.display_name(), usb_speed.label());
+        info!("Attached external USB device {id} ({label})");
+        // Replace any stale session with the same id cleanly
+        self.detach_external_usb(&id).await;
+        let session = DeviceSession::new_with_fd(
+            id,
+            kind,
+            label,
+            false,
+            usb_speed,
+            None,
+            None,
+            Some(fd),
+            false,
+        );
+        self.register_session(session).await;
+    }
+
+    /// Removes a previously attached external Android USB device and releases its FD.
+    #[allow(dead_code)]
+    pub async fn detach_external_usb(&self, id: &str) {
+        let removed = self.sessions.write().await.remove(id);
+        if let Some(sess) = removed {
+            sess.running.store(false, Ordering::Relaxed);
+            sess.stop_hardware().await;
+            if let Ok(mut drv) = sess.hw_driver.lock() {
+                *drv = None;
+            }
+            if let Ok(mut fd) = sess.external_fd.lock() {
+                *fd = None;
+            }
+            info!("Detached external USB device {id}");
         }
     }
 

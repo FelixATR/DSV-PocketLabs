@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DreamSourceLab DSLogic U3Pro16 (2A0E:002A = 10766:42) -->
+    <usb-device vendor-id="10766" product-id="42" />
+    <!-- DreamSourceLab DSCope U3P100 (2A0E:002B = 10766:43) -->
+    <usb-device vendor-id="10766" product-id="43" />
+</resources>

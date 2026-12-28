@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::model::{ActiveDecoder, DecodedRow, DecodedTrack, LogicFrame};
+use crate::rust_decoders::{builtin_catalog, decode_builtin};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecoderChannelMeta {
@@ -187,13 +188,19 @@ impl DecoderEngine {
         }
 
         let resp = self.send_rpc(&serde_json::json!({ "cmd": "list" }));
-        let decoders: Vec<DecoderCatalogEntry> = match resp {
+        let mut decoders: Vec<DecoderCatalogEntry> = match resp {
             Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true) => {
                 serde_json::from_value(v.get("decoders").cloned().unwrap_or_default())
                     .unwrap_or_default()
             }
             _ => Vec::new(),
         };
+
+        // Fall back to pure-Rust built-in decoders (PWM, SPI, I2C, UART) on Android
+        // or whenever upstream Python sigrok decoders are not installed.
+        if decoders.is_empty() {
+            decoders = builtin_catalog();
+        }
 
         if let Ok(mut cache) = self.catalog_cache.lock() {
             *cache = Some(decoders.clone());
@@ -211,8 +218,15 @@ impl DecoderEngine {
     }
 
     pub fn decode_logic_frame(&self, frame: &LogicFrame, active: &[ActiveDecoder]) -> Vec<DecodedTrack> {
-        if active.is_empty() || self.decoders_dir.is_none() || self.runner_script.is_none() {
+        if active.is_empty() {
             return Vec::new();
+        }
+
+        if self.decoders_dir.is_none() || self.runner_script.is_none() {
+            return active
+                .iter()
+                .filter_map(|dec| decode_builtin(frame, dec))
+                .collect();
         }
 
         let lane_map: HashMap<u8, (&u8, &[u32])> = frame

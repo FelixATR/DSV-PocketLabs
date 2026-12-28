@@ -56,6 +56,11 @@ impl FirmwareStore {
         Self { search_dirs: dirs }
     }
 
+    pub fn with_extra_dir(mut self, dir: PathBuf) -> Self {
+        self.search_dirs.insert(0, dir);
+        self
+    }
+
     pub fn expected_sha256(kind: DeviceKind) -> &'static str {
         match kind {
             DeviceKind::LogicU3Pro16 => DSLOGIC_U3PRO16_SHA256,

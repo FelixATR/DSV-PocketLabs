@@ -1,0 +1,42 @@
+# F-Droid metadata recipe template for submission to https://gitlab.com/fdroid/fdroiddata
+# Place as metadata/com.felixatr.dsvpocketlabs.yml in fdroiddata after tagging a release (e.g. v0.1.0).
+
+Categories:
+  - Science & Education
+  - Development
+License: GPL-3.0-or-later
+AuthorName: Felix Atter
+SourceCode: https://github.com/FelixATR/DSV-PocketLabs
+IssueTracker: https://github.com/FelixATR/DSV-PocketLabs/issues
+Changelog: https://github.com/FelixATR/DSV-PocketLabs/releases
+
+AutoName: DSV-PocketLabs
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional one-tap download of DreamSourceLab FPGA bitstreams from GitHub (SHA-256 verified).
+
+RepoType: git
+Repo: https://github.com/FelixATR/DSV-PocketLabs.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: android/app
+    gradle:
+      - yes
+    ndk: 27.2.12479018
+    prebuild:
+      - pushd ../..
+      - npm ci --prefix frontend
+      - npm run build --prefix frontend
+      - mkdir -p android/app/src/main/assets/web
+      - cp -r frontend/dist/. android/app/src/main/assets/web/
+      - cargo ndk -t arm64-v8a -t armeabi-v7a -o android/app/src/main/jniLibs build --manifest-path backend/Cargo.toml --release --lib
+      - popd
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

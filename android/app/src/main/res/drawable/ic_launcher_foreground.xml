@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Graticule frame -->
+    <path
+        android:strokeColor="#243044"
+        android:strokeWidth="2"
+        android:pathData="M24,28 L84,28 L84,80 L24,80 Z M54,28 L54,80 M24,54 L84,54" />
+    <!-- Cyan analog oscilloscope sine -->
+    <path
+        android:strokeColor="#38bdf8"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M26,46 C34,26 42,26 50,46 C58,66 66,66 74,46 C77,38 80,34 82,34" />
+    <!-- Amber digital logic square wave -->
+    <path
+        android:strokeColor="#f59e0b"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M26,72 L36,72 L36,60 L48,60 L48,72 L60,72 L60,60 L72,60 L72,72 L82,72" />
+</vector>

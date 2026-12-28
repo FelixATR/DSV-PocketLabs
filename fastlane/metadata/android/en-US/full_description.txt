@@ -1,0 +1,13 @@
+DSV-PocketLabs is an open-source, pure-Rust + Web UI workbench for DreamSourceLab's USB-C pocket lab instruments:
+
+- DSCope U3P100 (2-channel 100 MHz / 1 GSa/s digital oscilloscope)
+- DSLogic U3Pro16 (16-channel 500 MHz / 1 GHz digital logic analyzer)
+
+Features:
+- Direct Android USB-C OTG support (no root required) via Android UsbManager
+- Simultaneous dual-instrument workspace (Tabs, Split L/R, Split T/B, Focus, Fullscreen)
+- Touch-friendly benchtop rotary Control Pads (timebase, zoom, V/div, trigger level, lane height, Vth, trace width)
+- Live Log/Lin FFT spectrum analyzer on DSCope U3P100
+- Built-in offline protocol decoders (PWM, SPI, I2C, UART) + built-in Demo mode when hardware is unplugged
+- One-tap exports to .vcd (GTKWave/Surfer), .sr (PulseView/sigrok), and .csv
+- SHA-256 verified FPGA bitstream loader
