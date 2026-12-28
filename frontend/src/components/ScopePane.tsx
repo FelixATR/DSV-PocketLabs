@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDeviceStream } from '../hooks/useDeviceStream';
 import type { DeviceInfo, ScopeConfig } from '../types';
+import { ControlPad } from './ControlPad';
 
 const CH_COLORS = ['#f59e0b', '#22d3ee'] as const;
 
@@ -52,10 +53,15 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState(0); // normalized -0.5..0.5
+  const [pan, setPan] = useState(0); // normalized offset
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
   const [controlsOpen, setControlsOpen] = useState(true);
+  const [padOpen, setPadOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 960,
+  );
+  const [activeCh, setActiveCh] = useState<0 | 1>(0);
+  const [traceWidth, setTraceWidth] = useState(1.8);
   const dragRef = useRef<{ x: number; startPan: number } | null>(null);
 
   useEffect(() => {
@@ -145,8 +151,23 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
     if (frame && cfg) {
       const pxPerDivY = height / divsY;
       const viewSpan = 1 / zoom;
-      const viewStart = Math.max(0, Math.min(1 - viewSpan, 0.5 - viewSpan / 2 + pan));
+      const viewStart = Math.max(
+        -viewSpan * 0.45,
+        Math.min(1 - viewSpan * 0.55, 0.5 - viewSpan / 2 + pan),
+      );
       const viewEnd = viewStart + viewSpan;
+
+      // Subtle shading if panned beyond captured data bounds
+      const dataLeftX = Math.max(0, ((0 - viewStart) / viewSpan) * width);
+      const dataRightX = Math.min(width, ((1 - viewStart) / viewSpan) * width);
+      if (dataLeftX > 0) {
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+        ctx.fillRect(0, 0, dataLeftX, height);
+      }
+      if (dataRightX < width) {
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+        ctx.fillRect(dataRightX, 0, width - dataRightX, height);
+      }
 
       // Trigger level dashed line
       const trigCh = cfg.channels[cfg.trigger.source] ?? cfg.channels[0];
@@ -172,6 +193,7 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
 
         const startIdx = Math.max(0, Math.floor(viewStart * (n - 1)));
         const endIdx = Math.min(n - 1, Math.ceil(viewEnd * (n - 1)));
+        if (endIdx <= startIdx) continue;
 
         const mvToY = (mv: number) =>
           height / 2 - (chCfg.offset_div + mv / chCfg.vdiv_mv) * pxPerDivY;
@@ -197,7 +219,9 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
 
         // Midline stroke
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.75;
+        ctx.lineWidth = traceWidth;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
         ctx.beginPath();
         for (let i = startIdx; i <= endIdx; i++) {
           const u = (i / (n - 1) - viewStart) / viewSpan;
@@ -242,9 +266,63 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
     }
 
     ctx.restore();
-  }, [stream.scopeFrame, cfg, zoom, pan, hoverNorm, viewportTick]);
+  }, [stream.scopeFrame, cfg, zoom, pan, traceWidth, hoverNorm, viewportTick]);
 
   const showControls = !compactControls && controlsOpen;
+
+  const stepTimebase = (delta: number) => {
+    if (!cfg) return;
+    let idx = TIMEBASES_NS.findIndex((tb) => tb.ns === cfg.timebase_ns);
+    if (idx < 0) idx = 0;
+    // CW (+1) zooms in (smaller ns/div); CCW (-1) zooms out (larger ns/div)
+    const nextIdx = Math.max(0, Math.min(TIMEBASES_NS.length - 1, idx - delta));
+    if (nextIdx !== idx) {
+      updateCfg({ timebase_ns: TIMEBASES_NS[nextIdx].ns });
+    }
+  };
+
+  const stepActiveVdiv = (delta: number) => {
+    if (!cfg) return;
+    const ch = cfg.channels[activeCh];
+    let idx = VDIVS_MV.indexOf(ch.vdiv_mv);
+    if (idx < 0) idx = 5;
+    // CW (+1) zooms vertically in (smaller mV/div = taller waveform)
+    const nextIdx = Math.max(0, Math.min(VDIVS_MV.length - 1, idx - delta));
+    if (nextIdx !== idx) {
+      updateChannel(activeCh, { vdiv_mv: VDIVS_MV[nextIdx] });
+    }
+  };
+
+  const stepActiveOffset = (deltaDiv: number) => {
+    if (!cfg) return;
+    const ch = cfg.channels[activeCh];
+    const next = Math.round((ch.offset_div + deltaDiv) * 100) / 100;
+    updateChannel(activeCh, { offset_div: Math.max(-4, Math.min(4, next)) });
+  };
+
+  const stepTriggerLevel = (delta: number) => {
+    if (!cfg) return;
+    const trigCh = cfg.channels[cfg.trigger.source] ?? cfg.channels[0];
+    const stepMv = Math.max(10, Math.round(trigCh.vdiv_mv / 10));
+    const maxMv = trigCh.vdiv_mv * 4;
+    const next = Math.max(-maxMv, Math.min(maxMv, cfg.trigger.level_mv + delta * stepMv));
+    updateCfg({ trigger: { ...cfg.trigger, level_mv: next } });
+  };
+
+  const trigLevelOptions = (() => {
+    const base = [-2000, -1000, -500, 0, 500, 1000, 1500, 2000];
+    if (cfg && !base.includes(cfg.trigger.level_mv)) {
+      return [...base, cfg.trigger.level_mv].sort((a, b) => a - b);
+    }
+    return base;
+  })();
+
+  const activeTimebaseLabel =
+    TIMEBASES_NS.find((tb) => tb.ns === cfg?.timebase_ns)?.label.replace('/div', '') ??
+    `${cfg?.timebase_ns ?? 0} ns`;
+  const activeVdivMv = cfg?.channels[activeCh]?.vdiv_mv ?? 1000;
+  const activeVdivLabel =
+    activeVdivMv >= 1000 ? `${activeVdivMv / 1000} V` : `${activeVdivMv} mV`;
 
   return (
     <section className="instrument-pane">
@@ -284,6 +362,13 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
           )}
         </div>
         <div className="pane-actions">
+          <button
+            className={`btn-xs ${padOpen ? 'chip-on' : ''}`}
+            onClick={() => setPadOpen((o) => !o)}
+            title="Show/hide rotary control pad"
+          >
+            🎛 Pad
+          </button>
           {!compactControls && (
             <button
               className="btn-xs"
@@ -397,9 +482,9 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
               }
               title="Trigger level"
             >
-              {[-2000, -1000, -500, 0, 500, 1000, 1500, 2000].map((mv) => (
+              {trigLevelOptions.map((mv) => (
                 <option key={mv} value={mv}>
-                  {mv >= 1000 || mv <= -1000 ? `${(mv / 1000).toFixed(1)}V` : `${mv}mV`}
+                  {mv >= 1000 || mv <= -1000 ? `${(mv / 1000).toFixed(2)}V` : `${mv}mV`}
                 </option>
               ))}
             </select>
@@ -424,34 +509,110 @@ export const ScopePane: React.FC<ScopePaneProps> = ({
 
       {stream.notice && <div className="pane-notice">{stream.notice}</div>}
 
-      <div
-        ref={containerRef}
-        className="canvas-wrap"
-        onWheel={(e) => {
-          e.preventDefault();
-          const factor = e.deltaY < 0 ? 1.25 : 0.8;
-          setZoom((z) => Math.max(1, Math.min(20, z * factor)));
-        }}
-        onPointerDown={(e) => {
-          dragRef.current = { x: e.clientX, startPan: pan };
-        }}
-        onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          setHoverNorm((e.clientX - rect.left) / rect.width);
-          if (dragRef.current && zoom > 1) {
-            const dx = (e.clientX - dragRef.current.x) / rect.width;
-            setPan(Math.max(-0.5, Math.min(0.5, dragRef.current.startPan - dx / zoom)));
-          }
-        }}
-        onPointerUp={() => {
-          dragRef.current = null;
-        }}
-        onPointerLeave={() => {
-          dragRef.current = null;
-          setHoverNorm(null);
-        }}
-      >
-        <canvas ref={canvasRef} className="waveform-canvas" />
+      <div className="pane-body">
+        <div
+          ref={containerRef}
+          className="canvas-wrap"
+          onWheel={(e) => {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.25 : 0.8;
+            setZoom((z) => Math.max(1, Math.min(20, z * factor)));
+          }}
+          onPointerDown={(e) => {
+            dragRef.current = { x: e.clientX, startPan: pan };
+          }}
+          onPointerMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setHoverNorm((e.clientX - rect.left) / rect.width);
+            if (dragRef.current) {
+              const dx = (e.clientX - dragRef.current.x) / rect.width;
+              setPan(Math.max(-0.5, Math.min(0.5, dragRef.current.startPan - dx / zoom)));
+            }
+          }}
+          onPointerUp={() => {
+            dragRef.current = null;
+          }}
+          onPointerLeave={() => {
+            dragRef.current = null;
+            setHoverNorm(null);
+          }}
+        >
+          <canvas ref={canvasRef} className="waveform-canvas" />
+        </div>
+
+        {padOpen && cfg && (
+          <ControlPad
+            title="Scope Pad"
+            targets={[
+              {
+                id: 'ch0',
+                label: 'CH1',
+                color: CH_COLORS[0],
+                active: activeCh === 0,
+                onSelect: () => setActiveCh(0),
+              },
+              {
+                id: 'ch1',
+                label: 'CH2',
+                color: CH_COLORS[1],
+                active: activeCh === 1,
+                onSelect: () => setActiveCh(1),
+              },
+            ]}
+            onPanLeft={() => setPan((p) => Math.max(-0.5, p - 0.08 / zoom))}
+            onPanRight={() => setPan((p) => Math.min(0.5, p + 0.08 / zoom))}
+            onMoveUp={() => stepActiveOffset(0.25)}
+            onMoveDown={() => stepActiveOffset(-0.25)}
+            onResetView={() => {
+              setZoom(1);
+              setPan(0);
+              updateChannel(activeCh, { offset_div: 0 });
+            }}
+            upLabel={`Move CH${activeCh + 1} up (+0.25 div)`}
+            downLabel={`Move CH${activeCh + 1} down (-0.25 div)`}
+            leftLabel="Pan capture left"
+            rightLabel="Pan capture right"
+            encoders={[
+              {
+                label: 'TIMEBASE',
+                valueText: activeTimebaseLabel,
+                accent: '#38bdf8',
+                onStep: stepTimebase,
+                onReset: () => updateCfg({ timebase_ns: 500_000 }),
+                title: 'Turn CW to zoom timebase in, CCW to zoom out',
+              },
+              {
+                label: 'H-ZOOM',
+                valueText: `${zoom.toFixed(1)}×`,
+                accent: '#38bdf8',
+                onStep: (d) =>
+                  setZoom((z) => Math.max(1, Math.min(20, z * (d > 0 ? 1.18 : 1 / 1.18)))),
+                onReset: () => {
+                  setZoom(1);
+                  setPan(0);
+                },
+              },
+              {
+                label: `CH${activeCh + 1} V/DIV`,
+                valueText: activeVdivLabel,
+                accent: CH_COLORS[activeCh],
+                onStep: stepActiveVdiv,
+                onReset: () => updateChannel(activeCh, { vdiv_mv: 1000 }),
+                title: 'Turn CW for taller signal (smaller V/div), CCW for shorter',
+              },
+              {
+                label: 'TRIG LVL',
+                valueText: formatMv(cfg.trigger.level_mv),
+                accent: '#f43f5e',
+                onStep: stepTriggerLevel,
+                onReset: () => updateCfg({ trigger: { ...cfg.trigger, level_mv: 0 } }),
+              },
+            ]}
+            traceWidth={traceWidth}
+            onTraceWidthChange={setTraceWidth}
+            tracePreviewColor={CH_COLORS[activeCh]}
+          />
+        )}
       </div>
 
       <footer className="measurements-bar">

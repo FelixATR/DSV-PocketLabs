@@ -67,7 +67,8 @@ For clarity, the following DreamSourceLab devices listed in `DreamSourceLab/DSVi
   - **Local server:** Serves the built Web UI over HTTP and streams decimated waveform frames + decoded annotations over binary WebSockets.
 - **`frontend/` (TypeScript + React + Canvas/WebGL2):**
   - Responsive, multi-screen workspace supporting **simultaneous dual-device views** with instant switching between **Tabs**, **Split Left / Right**, and **Split Top / Bottom** layouts (plus multi-window support across monitors).
-  - Smooth pan/zoom, triggers, cursors, measurements, and protocol decoder overlays.
+  - Benchtop-style collapsible **Control Pad** per pane with tactile rotary encoders (Timebase, Zoom, V/div, Trigger Level, Sample Rate, Lane Height, Vth), a 4-way navigation D-pad (horizontal pan + vertical channel offset / lane scroll), and adjustable trace width.
+  - Smooth pan/zoom, hardware triggers, cursors, measurements, and protocol decoder overlays.
 
 ---
 

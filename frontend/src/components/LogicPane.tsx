@@ -8,6 +8,7 @@ import type {
   DeviceInfo,
   LogicConfig,
 } from '../types';
+import { ControlPad } from './ControlPad';
 
 const SAMPLE_RATES_HZ = [
   100_000,
@@ -116,6 +117,12 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
 
   const [zoom, setZoom] = useState(4);
   const [pan, setPan] = useState(0);
+  const [laneScale, setLaneScale] = useState(1.0);
+  const [vScroll, setVScroll] = useState(0); // 0..1 vertical lane scroll when laneScale > 1
+  const [traceWidth, setTraceWidth] = useState(1.6);
+  const [padOpen, setPadOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 960,
+  );
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
   const [controlsOpen, setControlsOpen] = useState(true);
@@ -264,7 +271,10 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     const protoTotalH = decodedRows.length * protoRowH;
     const digitalTotalH = Math.max(60, height - protoTotalH);
     const laneCount = frame.lanes.length;
-    const laneH = digitalTotalH / laneCount;
+    const laneH = Math.max(12, (digitalTotalH / laneCount) * laneScale);
+    const totalLanesH = laneH * laneCount;
+    const maxVScrollPx = Math.max(0, totalLanesH - digitalTotalH);
+    const scrollYPx = vScroll * maxVScrollPx;
 
     const totalSamples = frame.num_samples;
     const visibleSamples = Math.max(32, totalSamples / zoom);
@@ -312,10 +322,16 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     }
     ctx.stroke();
 
-    // Render digital lanes
+    // Render digital lanes clipped to digital region (supports vertical lane zoom & scroll)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, digitalTotalH);
+    ctx.clip();
+
     frame.lanes.forEach((lane, idx) => {
-      const yTop = idx * laneH;
+      const yTop = idx * laneH - scrollYPx;
       const yBot = yTop + laneH;
+      if (yBot < 0 || yTop > digitalTotalH) return;
       const pad = Math.max(2, laneH * 0.18);
       const yHigh = yTop + pad;
       const yLow = yBot - pad;
@@ -352,7 +368,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
 
       if (dataEndX > dataStartX) {
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = traceWidth;
         ctx.beginPath();
         let curX = dataStartX;
         let curY = level ? yHigh : yLow;
@@ -373,6 +389,16 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
       }
       ctx.restore();
     });
+
+    // Subtle vertical scroll indicator when lanes are taller than viewport
+    if (maxVScrollPx > 2) {
+      const thumbH = Math.max(18, (digitalTotalH / totalLanesH) * digitalTotalH);
+      const thumbY = vScroll * (digitalTotalH - thumbH);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.fillRect(width - 4, thumbY, 3, thumbH);
+    }
+
+    ctx.restore();
 
     // Render upstream sigrok decoded protocol rows directly beneath digital lanes
     if (decodedRows.length > 0) {
@@ -483,7 +509,17 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     }
 
     ctx.restore();
-  }, [stream.logicFrame, cfg?.trigger_channel, zoom, pan, hoverNorm, viewportTick]);
+  }, [
+    stream.logicFrame,
+    cfg?.trigger_channel,
+    zoom,
+    pan,
+    laneScale,
+    vScroll,
+    traceWidth,
+    hoverNorm,
+    viewportTick,
+  ]);
 
   const showControls = !compactControls && controlsOpen;
   const activeDecoders = cfg?.decoders ?? [];
@@ -491,6 +527,41 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
     (sum, t) => sum + t.rows.reduce((s, r) => s + r.annotations.length, 0),
     0,
   );
+
+  const allowedRates = SAMPLE_RATES_HZ.filter((r) => r <= maxAllowedRate);
+  const stepSampleRate = (delta: number) => {
+    if (!cfg || allowedRates.length === 0) return;
+    const cur = Math.min(cfg.sample_rate_hz, maxAllowedRate);
+    let idx = allowedRates.indexOf(cur);
+    if (idx < 0) idx = allowedRates.findIndex((r) => r >= cur);
+    if (idx < 0) idx = allowedRates.length - 1;
+    const nextIdx = Math.max(0, Math.min(allowedRates.length - 1, idx + delta));
+    if (nextIdx !== idx) {
+      updateCfg({ sample_rate_hz: allowedRates[nextIdx] });
+    }
+  };
+
+  const stepVth = (delta: number) => {
+    if (!cfg) return;
+    const next = Math.round((cfg.threshold_v + delta * 0.05) * 100) / 100;
+    updateCfg({ threshold_v: Math.max(0.5, Math.min(3.5, next)) });
+  };
+
+  const vthOptions = (() => {
+    const base = [0.9, 1.2, 1.65, 2.5, 3.3];
+    if (cfg && !base.some((v) => Math.abs(v - cfg.threshold_v) < 0.005)) {
+      return [...base, cfg.threshold_v].sort((a, b) => a - b);
+    }
+    return base;
+  })();
+
+  const panStep = (dir: -1 | 1) => {
+    const triggerAnchored =
+      cfg?.trigger_channel !== null && cfg?.trigger_channel !== undefined;
+    const minPan = triggerAnchored ? -1 : 0;
+    const maxPan = triggerAnchored ? 1 : Math.max(0, 1 - 1 / zoom);
+    setPan((p) => Math.max(minPan, Math.min(maxPan, p + (dir * 0.12) / zoom)));
+  };
 
   return (
     <section className="instrument-pane">
@@ -530,6 +601,13 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
           )}
         </div>
         <div className="pane-actions">
+          <button
+            className={`btn-xs ${padOpen ? 'chip-on' : ''}`}
+            onClick={() => setPadOpen((o) => !o)}
+            title="Show/hide rotary control pad"
+          >
+            🎛 Pad
+          </button>
           {!compactControls && (
             <button
               className="btn-xs"
@@ -642,7 +720,7 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
               value={cfg.threshold_v}
               onChange={(e) => updateCfg({ threshold_v: Number(e.target.value) })}
             >
-              {[0.9, 1.2, 1.65, 2.5, 3.3].map((v) => (
+              {vthOptions.map((v) => (
                 <option key={v} value={v}>
                   {v.toFixed(2)} V
                 </option>
@@ -768,40 +846,115 @@ export const LogicPane: React.FC<LogicPaneProps> = ({
 
       {stream.notice && <div className="pane-notice">{stream.notice}</div>}
 
-      <div
-        ref={containerRef}
-        className="canvas-wrap"
-        onWheel={(e) => {
-          e.preventDefault();
-          const factor = e.deltaY < 0 ? 1.25 : 0.8;
-          setZoom((z) => Math.max(1, Math.min(32, z * factor)));
-        }}
-        onPointerDown={(e) => {
-          dragRef.current = { x: e.clientX, startPan: pan };
-        }}
-        onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const labelW = rect.width < 360 ? 34 : rect.width < 640 ? 74 : 96;
-          const plotW = Math.max(60, rect.width - labelW);
-          setHoverNorm((e.clientX - rect.left - labelW) / plotW);
-          if (dragRef.current) {
-            const dx = (e.clientX - dragRef.current.x) / plotW;
-            const triggerAnchored =
-              cfg?.trigger_channel !== null && cfg?.trigger_channel !== undefined;
-            const minPan = triggerAnchored ? -1 : 0;
-            const maxPan = triggerAnchored ? 1 : Math.max(0, 1 - 1 / zoom);
-            setPan(Math.max(minPan, Math.min(maxPan, dragRef.current.startPan - dx / zoom)));
-          }
-        }}
-        onPointerUp={() => {
-          dragRef.current = null;
-        }}
-        onPointerLeave={() => {
-          dragRef.current = null;
-          setHoverNorm(null);
-        }}
-      >
-        <canvas ref={canvasRef} className="waveform-canvas" />
+      <div className="pane-body">
+        <div
+          ref={containerRef}
+          className="canvas-wrap"
+          onWheel={(e) => {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.25 : 0.8;
+            setZoom((z) => Math.max(1, Math.min(32, z * factor)));
+          }}
+          onPointerDown={(e) => {
+            dragRef.current = { x: e.clientX, startPan: pan };
+          }}
+          onPointerMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const labelW = rect.width < 360 ? 34 : rect.width < 640 ? 74 : 96;
+            const plotW = Math.max(60, rect.width - labelW);
+            setHoverNorm((e.clientX - rect.left - labelW) / plotW);
+            if (dragRef.current) {
+              const dx = (e.clientX - dragRef.current.x) / plotW;
+              const triggerAnchored =
+                cfg?.trigger_channel !== null && cfg?.trigger_channel !== undefined;
+              const minPan = triggerAnchored ? -1 : 0;
+              const maxPan = triggerAnchored ? 1 : Math.max(0, 1 - 1 / zoom);
+              setPan(Math.max(minPan, Math.min(maxPan, dragRef.current.startPan - dx / zoom)));
+            }
+          }}
+          onPointerUp={() => {
+            dragRef.current = null;
+          }}
+          onPointerLeave={() => {
+            dragRef.current = null;
+            setHoverNorm(null);
+          }}
+        >
+          <canvas ref={canvasRef} className="waveform-canvas" />
+        </div>
+
+        {padOpen && cfg && (
+          <ControlPad
+            title="Logic Pad"
+            onPanLeft={() => panStep(-1)}
+            onPanRight={() => panStep(1)}
+            onMoveUp={() => setVScroll((v) => Math.max(0, v - 0.14))}
+            onMoveDown={() => {
+              if (laneScale <= 1.05) {
+                setLaneScale(1.4);
+                setVScroll(0.14);
+              } else {
+                setVScroll((v) => Math.min(1, v + 0.14));
+              }
+            }}
+            onResetView={() => {
+              setZoom(4);
+              setPan(0);
+              setLaneScale(1.0);
+              setVScroll(0);
+            }}
+            upLabel="Scroll lanes up"
+            downLabel="Scroll lanes down"
+            leftLabel="Pan capture left"
+            rightLabel="Pan capture right"
+            encoders={[
+              {
+                label: 'H-ZOOM',
+                valueText: `${zoom.toFixed(1)}×`,
+                accent: '#38bdf8',
+                onStep: (d) =>
+                  setZoom((z) => Math.max(1, Math.min(32, z * (d > 0 ? 1.2 : 1 / 1.2)))),
+                onReset: () => {
+                  setZoom(4);
+                  setPan(0);
+                },
+              },
+              {
+                label: 'RATE',
+                valueText: formatRate(Math.min(cfg.sample_rate_hz, maxAllowedRate)),
+                accent: '#34d399',
+                onStep: stepSampleRate,
+                onReset: () => updateCfg({ sample_rate_hz: Math.min(20_000_000, maxAllowedRate) }),
+              },
+              {
+                label: 'LANE H',
+                valueText: `${laneScale.toFixed(1)}×`,
+                accent: '#f59e0b',
+                onStep: (d) =>
+                  setLaneScale((s) => {
+                    const next = Math.round((s + d * 0.15) * 100) / 100;
+                    const clamped = Math.max(0.6, Math.min(3.0, next));
+                    if (clamped <= 1.0) setVScroll(0);
+                    return clamped;
+                  }),
+                onReset: () => {
+                  setLaneScale(1.0);
+                  setVScroll(0);
+                },
+              },
+              {
+                label: 'Vth',
+                valueText: `${cfg.threshold_v.toFixed(2)} V`,
+                accent: '#a78bfa',
+                onStep: stepVth,
+                onReset: () => updateCfg({ threshold_v: 1.65 }),
+              },
+            ]}
+            traceWidth={traceWidth}
+            onTraceWidthChange={setTraceWidth}
+            tracePreviewColor="#f59e0b"
+          />
+        )}
       </div>
 
       <footer className="measurements-bar">
